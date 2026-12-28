@@ -43,10 +43,10 @@ fun BitCraftRoot(container: AppContainer) {
     var ready by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        container.repository.loadBundled()
+        runCatching { container.repository.loadBundled() }
         ready = true
         dataTick++
-        container.repository.refreshAll()
+        runCatching { container.repository.refreshAll() }
         dataTick++
     }
 

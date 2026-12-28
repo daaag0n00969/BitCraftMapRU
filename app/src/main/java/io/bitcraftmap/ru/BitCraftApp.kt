@@ -22,10 +22,14 @@ class BitCraftApp : Application(), SingletonImageLoader.Factory {
     }
 
     override fun newImageLoader(context: android.content.Context): ImageLoader {
-        return ImageLoader.Builder(context)
-            .components { add(OkHttpNetworkFetcherFactory(callFactory = { container.http.client })) }
-            .build()
+        val client = if (this::container.isInitialized) container.http.client else null
+        val builder = ImageLoader.Builder(context)
+        if (client != null) {
+            builder.components { add(OkHttpNetworkFetcherFactory(callFactory = { client })) }
+        }
+        return builder.build()
     }
+
 }
 
 class AppContainer(app: Application) {
