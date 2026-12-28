@@ -10,8 +10,8 @@ plugins {
 
 val releaseCertSha256 = file("release-cert.sha256").readText().trim().lowercase()
 
-val resolvedVersionCode = (findProperty("versionCode") as String?)?.toIntOrNull() ?: 100
-val resolvedVersionName = (findProperty("versionName") as String?) ?: "0.1.0"
+val resolvedVersionCode = (findProperty("versionCode") as String?)?.toIntOrNull() ?: 101
+val resolvedVersionName = (findProperty("versionName") as String?) ?: "0.1.1"
 
 android {
     namespace = "io.bitcraftmap.ru"
@@ -45,6 +45,10 @@ android {
                 this.keyAlias = keyAlias
                 this.keyPassword = keyPassword
             }
+            enableV1Signing = false
+            enableV2Signing = true
+            enableV3Signing = true
+            enableV4Signing = false
         }
         getByName("debug") {
             val debugStore = rootProject.file("debug.keystore")
@@ -100,6 +104,13 @@ android {
     }
     testOptions {
         unitTests.isReturnDefaultValues = true
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            it.systemProperty(
+                "robolectric.dependency.repo.url",
+                "https://maven-central.storage-download.googleapis.com/maven2",
+            )
+        }
     }
 }
 
@@ -134,4 +145,7 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
     testImplementation("com.google.truth:truth:1.4.4")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("androidx.test:core:1.6.1")
+    testImplementation("androidx.test.ext:junit:1.2.1")
 }

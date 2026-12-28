@@ -14,13 +14,13 @@
 ## Сборка
 
 ```bash
-./gradlew testDebugUnitTest lintDebug assembleDebug
+./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease
 ```
 
 Release:
 
 ```bash
-./gradlew assembleRelease -PversionName=0.1.0 -PversionCode=100
+./gradlew assembleRelease -PversionName=0.1.1 -PversionCode=101
 ```
 
 Подпись release берётся из `KEYSTORE_PATH`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.

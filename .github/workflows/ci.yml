@@ -17,8 +17,26 @@ jobs:
       - uses: android-actions/setup-android@v4
         with:
           packages: platform-tools
-      - name: Unit tests, lint, debug APK
-        run: ./gradlew testDebugUnitTest lintDebug assembleDebug --stacktrace
+      - name: Unit tests, lint, debug and release APK
+        run: ./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease --stacktrace
+      - name: Verify packaged assets and startup classes
+        run: |
+          python3 - <<'PY'
+          import zipfile, sys
+          for apk in ("app/build/outputs/apk/debug/app-debug.apk", "app/build/outputs/apk/release/app-release-unsigned.apk", "app/build/outputs/apk/release/app-release.apk"):
+              try:
+                  z = zipfile.ZipFile(apk)
+              except FileNotFoundError:
+                  continue
+              names = set(z.namelist())
+              required = {"assets/ru.json", "assets/world-map.json", "assets/claims.geojson", "assets/caves.geojson"}
+              missing = required - names
+              if missing:
+                  sys.exit(f"{apk}: missing {missing}")
+              if "assets/crafting-catalog.json" not in names and "assets/crafting-catalog.json.gz" not in names:
+                  sys.exit(f"{apk}: crafting catalog missing")
+              print(apk, "assets ok")
+          PY
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:

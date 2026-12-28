@@ -9,7 +9,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.zip.GZIPInputStream
 
 class WorldRepository(
     private val context: Context,
@@ -60,23 +59,33 @@ class WorldRepository(
         private set
 
     suspend fun loadBundled() = withContext(Dispatchers.IO) {
-        val ru = context.assets.open("ru.json").bufferedReader().use { it.readText() }
-        dictionary = RuDictionary(JsonParsers.parseRuDictionary(ru))
-        val world = context.assets.open("world-map.json").bufferedReader().use { it.readText() }
-        val parsed = JsonParsers.parseWorldMap(world)
-        biomeShapes = parsed.first
-        pandorumResources = parsed.second
-        val catalog = GZIPInputStream(context.assets.open("crafting-catalog.json.gz")).bufferedReader().use { it.readText() }
-        val craft = JsonParsers.parseCraftingCatalog(catalog)
-        recipeItemNames = craft.first
-        recipes = craft.second
-        claims = JsonParsers.parseClaimsGeoJson(
-            context.assets.open("claims.geojson").bufferedReader().use { it.readText() },
-        )
-        caves = JsonParsers.parseGeoJsonPoints(
-            context.assets.open("caves.geojson").bufferedReader().use { it.readText() },
-            PoiKind.CAVE,
-        )
+        runCatching {
+            val ru = BundledAssets.readText(context.assets, BundledAssets.RU_DICTIONARY)
+            dictionary = RuDictionary(JsonParsers.parseRuDictionary(ru))
+        }
+        runCatching {
+            val world = BundledAssets.readText(context.assets, BundledAssets.WORLD_MAP)
+            val parsed = JsonParsers.parseWorldMap(world)
+            biomeShapes = parsed.first
+            pandorumResources = parsed.second
+        }
+        runCatching {
+            val catalog = BundledAssets.readCraftingCatalog(context.assets)
+            val craft = JsonParsers.parseCraftingCatalog(catalog)
+            recipeItemNames = craft.first
+            recipes = craft.second
+        }
+        runCatching {
+            claims = JsonParsers.parseClaimsGeoJson(
+                BundledAssets.readText(context.assets, BundledAssets.CLAIMS),
+            )
+        }
+        runCatching {
+            caves = JsonParsers.parseGeoJsonPoints(
+                BundledAssets.readText(context.assets, BundledAssets.CAVES),
+                PoiKind.CAVE,
+            )
+        }
         if (resources.isEmpty()) resources = pandorumResources
     }
 
