@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -47,21 +48,17 @@ import io.bitcraftmap.ru.R
 import io.bitcraftmap.ru.data.Claim
 import io.bitcraftmap.ru.data.MapFilters
 import io.bitcraftmap.ru.data.db.BookmarkEntity
-import io.bitcraftmap.ru.domain.Biomes
+import io.bitcraftmap.ru.domain.MapBookmark
+import io.bitcraftmap.ru.domain.MapPlayer
+import io.bitcraftmap.ru.domain.MapSearch
+import io.bitcraftmap.ru.domain.MapSearchIndex
 import io.bitcraftmap.ru.domain.PrismProjection
 import io.bitcraftmap.ru.domain.Regions
-import io.bitcraftmap.ru.domain.SearchQuery
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.hypot
 
 data class MapFocus(val x: Double, val z: Double, val zoom: Double = -1.2, val token: Long = System.currentTimeMillis())
-
-private data class SearchHit(
-    val title: String,
-    val subtitle: String,
-    val x: Double,
-    val z: Double,
-)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -69,6 +66,7 @@ fun MapScreen(
     container: AppContainer,
     focus: MapFocus?,
     dataTick: Int,
+    onOpenSettlement: (String) -> Unit = {},
 ) {
     val camera = remember { MapCamera() }
     val scope = rememberCoroutineScope()
@@ -81,14 +79,60 @@ fun MapScreen(
     var bookmarkName by remember { mutableStateOf("") }
     var bookmarkNote by remember { mutableStateOf("") }
     var placing by remember { mutableStateOf(false) }
+    var playerHits by remember { mutableStateOf<List<MapPlayer>>(emptyList()) }
 
     LaunchedEffect(focus) {
         focus?.let { camera.flyTo(it.x, it.z, it.zoom) }
     }
 
     val repo = container.repository
-    val hits = remember(query, dataTick, bookmarks, repo.claims, repo.empires, repo.resources) {
-        searchHits(query, repo, bookmarks)
+    LaunchedEffect(query) {
+        val q = query.trim()
+        if (q.length < 2) {
+            playerHits = emptyList()
+            return@LaunchedEffect
+        }
+        delay(280)
+        playerHits = runCatching { repo.searchPlayers(q) }.getOrDefault(emptyList())
+    }
+    val hits = remember(
+        query,
+        dataTick,
+        bookmarks,
+        playerHits,
+        repo.claims,
+        repo.empires,
+        repo.resources,
+        repo.caves,
+        repo.dungeons,
+        repo.temples,
+        repo.ruins,
+        repo.trees,
+        repo.empireResources,
+        repo.hubs,
+        repo.timers,
+    ) {
+        MapSearch.search(
+            query,
+            MapSearchIndex(
+                dictionary = repo.dictionary,
+                claims = repo.claims,
+                empires = repo.empires,
+                resources = repo.resources,
+                caves = repo.caves,
+                dungeons = repo.dungeons,
+                temples = repo.temples,
+                ruins = repo.ruins,
+                trees = repo.trees,
+                empireResources = repo.empireResources,
+                towers = repo.towers,
+                hubs = repo.hubs,
+                timers = repo.timers,
+                biomeShapes = repo.biomeShapes,
+                bookmarks = bookmarks.map { MapBookmark(it.name, it.note, it.x, it.z) },
+                players = playerHits,
+            ),
+        )
     }
     val region = PrismProjection.regionIdAt(camera.centerX, camera.centerZ)
     val regionLabel = region?.let { Regions.displayName(it) }
@@ -149,7 +193,7 @@ fun MapScreen(
                         if (hits.isEmpty()) {
                             item { Text(stringResource(R.string.empty_search), Modifier.padding(8.dp)) }
                         }
-                        items(hits.take(12)) { hit ->
+                        items(hits.take(20)) { hit ->
                             TextButton(onClick = {
                                 camera.flyTo(hit.x, hit.z, -0.8)
                                 query = ""
@@ -163,20 +207,23 @@ fun MapScreen(
                     }
                 }
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 8.dp)) {
-                FilterChip(
-                    selected = filters.selectedRegionId == null,
-                    onClick = { scope.launch { container.settings.setFilters(filters.copy(selectedRegionId = null)) } },
-                    label = { Text(stringResource(R.string.map_all_regions)) },
-                )
-                Regions.ALL.forEach { r ->
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(top = 8.dp),
+            ) {
+                item {
+                    FilterChip(
+                        selected = filters.selectedRegionId == null,
+                        onClick = { scope.launch { container.settings.setFilters(filters.copy(selectedRegionId = null)) } },
+                        label = { Text(stringResource(R.string.map_all_regions)) },
+                    )
+                }
+                items(Regions.ALL) { r ->
                     FilterChip(
                         selected = filters.selectedRegionId == r.id,
                         onClick = {
                             scope.launch { container.settings.setFilters(filters.copy(selectedRegionId = r.id)) }
-                            Regions.let {
-                                PrismProjection.regionCenter(r.id)?.let { (x, z) -> camera.flyTo(x, z, -2.4) }
-                            }
+                            PrismProjection.regionCenter(r.id)?.let { (x, z) -> camera.flyTo(x, z, -2.4) }
                         },
                         label = { Text(stringResource(R.string.region_named, r.id, r.nameRu)) },
                     )
@@ -281,11 +328,16 @@ fun MapScreen(
             },
             confirmButton = {
                 TextButton(onClick = {
+                    onOpenSettlement(claim.entityId)
+                    selectedClaim = null
+                }) { Text(stringResource(R.string.settlement_open)) }
+            },
+            dismissButton = {
+                TextButton(onClick = {
                     camera.flyTo(claim.x.toDouble(), claim.z.toDouble(), -0.5)
                     selectedClaim = null
                 }) { Text(stringResource(R.string.on_map)) }
             },
-            dismissButton = { TextButton(onClick = { selectedClaim = null }) { Text(stringResource(R.string.close)) } },
         )
     }
 
@@ -334,49 +386,4 @@ private fun FilterSwitch(label: String, checked: Boolean, onChange: (Boolean) ->
 private fun nearestClaim(claims: List<Claim>, x: Double, z: Double, zoom: Double): Claim? {
     val radius = (80.0 / PrismProjection.scale(zoom)).coerceAtLeast(40.0)
     return claims.minByOrNull { hypot(it.x - x, it.z - z) }?.takeIf { hypot(it.x - x, it.z - z) <= radius }
-}
-
-private fun searchHits(
-    query: String,
-    repo: io.bitcraftmap.ru.data.WorldRepository,
-    bookmarks: List<BookmarkEntity>,
-): List<SearchHit> {
-    val q = query.trim()
-    if (q.isEmpty()) return emptyList()
-    val hits = mutableListOf<SearchHit>()
-    SearchQuery.parseCoordinates(q)?.let { (x, z) ->
-        hits += SearchHit("X ${x.toInt()}, Z ${z.toInt()}", "Координаты", x, z)
-    }
-    Regions.ALL.filter {
-        SearchQuery.matches(listOf(it.nameEn, it.nameRu, it.id.toString(), "R${it.id}"), q)
-    }.forEach { r ->
-        val c = PrismProjection.regionCenter(r.id) ?: return@forEach
-        hits += SearchHit("R${r.id} · ${r.nameRu}", r.nameEn, c.first, c.second)
-    }
-    Biomes.ALL.filter { SearchQuery.matches(listOf(it.nameEn, it.nameRu), q) }.forEach { b ->
-        val shape = repo.biomeShapes.find { it.biome == b.nameEn }
-        if (shape != null && shape.points.isNotEmpty()) {
-            val (gx, gz) = PrismProjection.atlasToGame(shape.points.first().first, shape.points.first().second)
-            hits += SearchHit(b.nameRu, b.nameEn, gx, gz)
-        }
-    }
-    repo.claims.filter { SearchQuery.matches(listOf(it.name, it.empireName, it.regionName), q) }.take(8).forEach {
-        hits += SearchHit(it.name, "Клейм · T${it.tier}", it.x.toDouble(), it.z.toDouble())
-    }
-    repo.empires.filter { SearchQuery.matches(listOf(it.name, it.capitalClaimName, it.leader), q) }.take(6).forEach {
-        hits += SearchHit(it.name, "Империя", it.x.toDouble(), it.z.toDouble())
-    }
-    repo.resources.filter {
-        SearchQuery.matches(listOf(it.name, repo.dictionary.translate(it.name), it.tag, it.tag?.let(repo.dictionary::translate)), q)
-    }.take(6).forEach { res ->
-        val biome = res.biomes.firstOrNull()
-        val shape = repo.biomeShapes.find { it.biome == biome }
-        val point = shape?.points?.firstOrNull()
-        val (gx, gz) = if (point != null) PrismProjection.atlasToGame(point.first, point.second) else 19200.0 to 19200.0
-        hits += SearchHit(repo.dictionary.translate(res.name), "Ресурс · T${res.tier} · ${res.name}", gx, gz)
-    }
-    bookmarks.filter { SearchQuery.matches(listOf(it.name, it.note), q) }.forEach {
-        hits += SearchHit(it.name, "Метка", it.x, it.z)
-    }
-    return hits
 }

@@ -1,6 +1,8 @@
 package io.bitcraftmap.ru.data
 
 import android.content.Context
+import io.bitcraftmap.ru.domain.MapPlayer
+import io.bitcraftmap.ru.domain.MarketQuery
 import io.bitcraftmap.ru.domain.RuDictionary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -45,7 +47,11 @@ class WorldRepository(
         private set
     @Volatile var ruins: List<MapPoi> = emptyList()
         private set
+    @Volatile var trees: List<MapPoi> = emptyList()
+        private set
     @Volatile var empireResources: List<MapPoi> = emptyList()
+        private set
+    @Volatile var claimFlags: List<Claim> = emptyList()
         private set
     @Volatile var towers: List<TowerTerritory> = emptyList()
         private set
@@ -76,9 +82,11 @@ class WorldRepository(
             recipes = craft.second
         }
         runCatching {
-            claims = JsonParsers.parseClaimsGeoJson(
+            val bundledClaims = JsonParsers.parseClaimsGeoJson(
                 BundledAssets.readText(context.assets, BundledAssets.CLAIMS),
             )
+            claimFlags = bundledClaims
+            claims = bundledClaims
         }
         runCatching {
             caves = JsonParsers.parseGeoJsonPoints(
@@ -112,31 +120,71 @@ class WorldRepository(
         }
     }
 
-    suspend fun searchMarket(query: String): List<MarketItemHit> = withContext(Dispatchers.IO) {
+    suspend fun searchMarket(query: String, claimEntityId: String? = null): List<MarketItemHit> = withContext(Dispatchers.IO) {
         val q = query.trim()
-        if (q.length < 2) return@withContext emptyList()
-        val raw = http.get("https://bitjita.com/api/market?q=${encode(q)}&hasOrders=true")
-        JsonParsers.parseMarketSearch(raw)
-    }
-
-    suspend fun marketOrders(itemId: String): Pair<List<MarketOrder>, List<MarketOrder>> = withContext(Dispatchers.IO) {
-        val raw = http.get("https://bitjita.com/api/market/items/$itemId")
-        val parsed = JsonParsers.parseMarketOrders(raw)
-        fun enrich(list: List<MarketOrder>) = list.map { order ->
-            val coords = marketplaces[order.claimEntityId]
-            val claim = claims.find { it.entityId == order.claimEntityId }
-            order.copy(
-                claimName = order.claimName ?: claim?.name,
-                x = order.x ?: coords?.first ?: claim?.x,
-                z = order.z ?: coords?.second ?: claim?.z,
+        val terms = if (q.isEmpty()) {
+            emptyList()
+        } else {
+            MarketQuery.englishSearchTerms(
+                q,
+                dictionary,
+                items.map { it.name } + resources.map { it.name },
             )
         }
-        enrich(parsed.first) to enrich(parsed.second)
+        if (q.isNotEmpty() && q.length < 2) return@withContext emptyList()
+        val queries = if (terms.isEmpty()) listOf<String?>(null) else terms
+        val merged = linkedMapOf<String, MarketItemHit>()
+        queries.forEach { term ->
+            val url = buildString {
+                append("https://bitjita.com/api/market?hasOrders=true")
+                if (!term.isNullOrBlank()) append("&q=").append(encode(term))
+                if (!claimEntityId.isNullOrBlank()) append("&claimEntityId=").append(encode(claimEntityId))
+            }
+            runCatching { JsonParsers.parseMarketSearch(http.get(url)) }.getOrDefault(emptyList()).forEach { hit ->
+                merged.putIfAbsent(hit.id, hit)
+            }
+        }
+        merged.values.toList()
     }
 
-    suspend fun claimDetail(id: String): Claim? = withContext(Dispatchers.IO) {
-        runCatching { JsonParsers.parseClaimDetail(http.get("https://bitjita.com/api/claims/$id")) }.getOrNull()
-            ?: claims.find { it.entityId == id }
+    suspend fun hubItems(claimEntityId: String, query: String = ""): List<MarketItemHit> =
+        searchMarket(query, claimEntityId)
+
+    suspend fun marketOrders(itemId: String, itemType: Int = 0, claimEntityId: String? = null): MarketOrderBook =
+        withContext(Dispatchers.IO) {
+            val kind = if (itemType == 1) "cargo" else "item"
+            val url = buildString {
+                append("https://bitjita.com/api/market/$kind/$itemId")
+                if (!claimEntityId.isNullOrBlank()) append("?claimEntityId=").append(encode(claimEntityId))
+            }
+            val parsed = JsonParsers.parseMarketOrderBook(http.get(url))
+            fun enrich(list: List<MarketOrder>) = list.map { order ->
+                val coords = marketplaces[order.claimEntityId]
+                val claim = claims.find { it.entityId == order.claimEntityId }
+                order.copy(
+                    claimName = order.claimName ?: claim?.name,
+                    x = order.x ?: coords?.first ?: claim?.x,
+                    z = order.z ?: coords?.second ?: claim?.z,
+                    regionId = order.regionId ?: claim?.regionId,
+                    regionName = order.regionName ?: claim?.regionName,
+                )
+            }
+            parsed.copy(sellOrders = enrich(parsed.sellOrders), buyOrders = enrich(parsed.buyOrders))
+        }
+
+    suspend fun claimDetail(id: String): Claim? = claimOverview(id)?.claim
+
+    suspend fun claimOverview(id: String): ClaimOverview? = withContext(Dispatchers.IO) {
+        runCatching { JsonParsers.parseClaimOverview(http.get("https://bitjita.com/api/claims/$id")) }.getOrNull()
+            ?: claims.find { it.entityId == id }?.let { ClaimOverview(it, null, null, null, null) }
+    }
+
+    suspend fun claimCitizens(id: String): CitizensResponse = withContext(Dispatchers.IO) {
+        JsonParsers.parseCitizens(http.get("https://bitjita.com/api/claims/$id/citizens"))
+    }
+
+    suspend fun claimInventories(id: String): ClaimInventories = withContext(Dispatchers.IO) {
+        JsonParsers.parseInventories(http.get("https://bitjita.com/api/claims/$id/inventories"))
     }
 
     fun resourceCategories(): List<String> =
@@ -155,7 +203,7 @@ class WorldRepository(
                 all += chunk
                 page++
             }
-            if (all.isNotEmpty()) claims = all
+            if (all.isNotEmpty()) claims = overlayClaimFlags(all)
             status = status.copy(bitjitaOk = true)
         } catch (_: Exception) {
             status = status.copy(bitjitaOk = false)
@@ -173,22 +221,31 @@ class WorldRepository(
 
     private suspend fun fetchResources() {
         val biomesByName = pandorumResources.associate { it.name.lowercase() to it.biomes }
+        val merged = linkedMapOf<Int, ResourceEntry>()
         try {
             val bcc = JsonParsers.parseBccResources(
-                cachedGet("bcc-resources", "https://bccodex.com/api/resources/all?excludeNonRespawning=true", 60 * 60_000),
+                cachedGet("bcc-resources", "https://bccodex.com/api/resources/all", 60 * 60_000),
             )
-            resources = bcc.map { it.copy(biomes = biomesByName[it.name.lowercase()].orEmpty()) }
+            bcc.forEach { merged[it.id] = it }
             status = status.copy(bccOk = true)
         } catch (_: Exception) {
             status = status.copy(bccOk = false)
-            try {
-                val live = JsonParsers.parseBitjitaResources(
-                    cachedGet("bitjita-resources", "https://bitjita.com/api/resources", 60 * 60_000),
-                )
-                resources = live.map { it.copy(biomes = biomesByName[it.name.lowercase()].orEmpty()) }
-            } catch (_: Exception) {
-                if (resources.isEmpty()) resources = pandorumResources
-            }
+        }
+        try {
+            val live = JsonParsers.parseBitjitaResources(
+                cachedGet("bitjita-resources", "https://bitjita.com/api/resources", 60 * 60_000),
+            )
+            live.forEach { entry -> merged.putIfAbsent(entry.id, entry) }
+            status = status.copy(bitjitaOk = true)
+        } catch (_: Exception) {
+            status = status.copy(bitjitaOk = false)
+        }
+        resources = if (merged.isNotEmpty()) {
+            merged.values.map { it.copy(biomes = biomesByName[it.name.lowercase()].orEmpty()) }
+        } else if (resources.isEmpty()) {
+            pandorumResources
+        } else {
+            resources
         }
     }
 
@@ -225,6 +282,7 @@ class WorldRepository(
         points("dungeons", "https://prism.brico.app/release/dungeons.geojson", PoiKind.DUNGEON) { dungeons = it }
         points("temples", "https://prism.brico.app/release/temples.geojson", PoiKind.TEMPLE) { temples = it }
         points("npcs", "https://prism.brico.app/release/npcs.geojson", PoiKind.RUIN) { ruins = it }
+        points("trees", "https://prism.brico.app/release/trees.geojson", PoiKind.TREE) { trees = it }
         points("empire-res", "https://prism.brico.app/release/empireResources.geojson", PoiKind.EMPIRE_RESOURCE) { empireResources = it }
         try {
             towers = JsonParsers.parseTowers(cachedGet("towers", "https://prism.brico.app/release/towers.geojson", 24 * 60 * 60_000))
@@ -233,9 +291,34 @@ class WorldRepository(
         }
         try {
             val liveClaims = cachedGet("claims-geo", "https://prism.brico.app/release/claims.geojson", 24 * 60 * 60_000)
-            if (claims.isEmpty()) claims = JsonParsers.parseClaimsGeoJson(liveClaims)
+            claimFlags = JsonParsers.parseClaimsGeoJson(liveClaims)
+            claims = if (claims.isEmpty()) claimFlags else overlayClaimFlags(claims)
         } catch (_: Exception) {
             status = status.copy(prismOk = false)
+        }
+    }
+
+    suspend fun searchPlayers(query: String): List<MapPlayer> = withContext(Dispatchers.IO) {
+        val q = query.trim()
+        if (q.length < 2) return@withContext emptyList()
+        val found = runCatching {
+            JsonParsers.parsePlayerSearch(http.get("https://bitjita.com/api/players?q=${encode(q)}"))
+        }.getOrDefault(emptyList())
+        found.take(4).mapNotNull { (id, _) ->
+            runCatching { JsonParsers.parsePlayerDetail(http.get("https://bitjita.com/api/players/$id")) }.getOrNull()
+        }
+    }
+
+    private fun overlayClaimFlags(source: List<Claim>): List<Claim> {
+        if (claimFlags.isEmpty()) return source
+        val flags = claimFlags.associateBy { it.entityId }
+        return source.map { claim ->
+            val geo = flags[claim.entityId] ?: return@map claim
+            claim.copy(
+                hasBank = geo.hasBank,
+                hasMarket = geo.hasMarket,
+                hasWaystone = geo.hasWaystone,
+            )
         }
     }
 

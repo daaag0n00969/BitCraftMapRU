@@ -6,10 +6,12 @@ import io.bitcraftmap.ru.domain.GithubRelease
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
@@ -47,13 +49,107 @@ object JsonParsers {
         )
     }
 
-    fun parseClaimDetail(raw: String): Claim? {
+    fun parseClaimDetail(raw: String): Claim? = parseClaimOverview(raw)?.claim
+
+    fun parseClaimOverview(raw: String): ClaimOverview? {
         val root = json.parseToJsonElement(raw)
         val obj = when (root) {
             is JsonObject -> root["claim"]?.jsonObject ?: root
             else -> return null
         }
-        return parseClaim(obj)
+        val claim = parseClaim(obj) ?: return null
+        return ClaimOverview(
+            claim = claim,
+            ownerPlayerUsername = obj.str("ownerPlayerUsername"),
+            treasury = obj.str("treasury"),
+            upkeepCost = obj.str("upkeepCost") ?: obj["upkeepCost"]?.jsonPrimitive?.contentOrNull,
+            suppliesRunOut = obj.long("suppliesRunOut"),
+        )
+    }
+
+    fun parseCitizens(raw: String): CitizensResponse {
+        val root = json.parseToJsonElement(raw).jsonObject
+        val skillNames = root["skillNames"]?.jsonObject?.mapNotNull { (k, v) ->
+            val id = k.toIntOrNull() ?: return@mapNotNull null
+            id to (v.jsonPrimitive.contentOrNull ?: return@mapNotNull null)
+        }?.toMap().orEmpty()
+        val citizens = root["citizens"]?.jsonArray?.mapNotNull { el ->
+            val o = el.jsonObject
+            val skills = o["skills"]?.jsonObject?.mapNotNull { (k, v) ->
+                val id = k.toIntOrNull() ?: return@mapNotNull null
+                val level = v.jsonPrimitive.intOrNull ?: v.jsonPrimitive.content.toIntOrNull() ?: return@mapNotNull null
+                id to level
+            }?.toMap().orEmpty()
+            Citizen(
+                entityId = o.str("entityId") ?: return@mapNotNull null,
+                userName = o.str("userName") ?: return@mapNotNull null,
+                skills = skills,
+                totalLevel = o.int("totalLevel") ?: skills.values.sum(),
+                highestLevel = o.int("highestLevel") ?: (skills.values.maxOrNull() ?: 0),
+            )
+        }.orEmpty()
+        return CitizensResponse(
+            citizens = citizens,
+            count = root.int("count") ?: citizens.size,
+            skillNames = skillNames,
+        )
+    }
+
+    fun parseInventories(raw: String): ClaimInventories {
+        val root = json.parseToJsonElement(raw).jsonObject
+        val itemMeta = mutableMapOf<Pair<Int, String>, Triple<String, Int, String?>>()
+        fun ingest(arrName: String, type: String) {
+            root[arrName]?.jsonArray?.forEach { el ->
+                val o = el.jsonObject
+                val id = o.int("id") ?: return@forEach
+                itemMeta[id to type] = Triple(o.str("name") ?: id.toString(), o.int("tier") ?: 0, o.str("tag"))
+            }
+        }
+        ingest("items", "item")
+        ingest("cargos", "cargo")
+        val buildings = root["buildings"]?.jsonArray?.mapNotNull { el ->
+            val o = el.jsonObject
+            val stacks = mutableListOf<InventoryStack>()
+            o["inventory"]?.jsonArray?.forEach { slotEl ->
+                val contents = slotEl.jsonObject["contents"]?.jsonObject ?: return@forEach
+                val itemId = contents.int("item_id") ?: return@forEach
+                val type = contents.str("item_type") ?: "item"
+                val qty = contents.int("quantity") ?: 0
+                val meta = itemMeta[itemId to type]
+                stacks += InventoryStack(
+                    itemId = itemId,
+                    itemType = type,
+                    quantity = qty,
+                    name = meta?.first ?: itemId.toString(),
+                    tier = meta?.second ?: 0,
+                    tag = meta?.third,
+                    buildings = emptyList(),
+                )
+            }
+            InventoryBuilding(
+                entityId = o.str("entityId") ?: return@mapNotNull null,
+                buildingName = o.str("buildingName") ?: "Хранилище",
+                buildingNickname = o.str("buildingNickname"),
+                stacks = stacks,
+            )
+        }.orEmpty()
+        val grouped = linkedMapOf<Pair<Int, String>, InventoryStack>()
+        buildings.forEach { building ->
+            val label = building.buildingNickname?.takeIf { it.isNotBlank() } ?: building.buildingName
+            building.stacks.forEach { stack ->
+                val key = stack.itemId to stack.itemType
+                val prev = grouped[key]
+                grouped[key] = if (prev == null) {
+                    stack.copy(buildings = listOf(label))
+                } else {
+                    prev.copy(
+                        quantity = prev.quantity + stack.quantity,
+                        buildings = (prev.buildings + label).distinct(),
+                    )
+                }
+            }
+        }
+        return ClaimInventories(buildings = buildings, summary = grouped.values.sortedBy { it.name })
     }
 
     fun parseEmpires(raw: String): List<Empire> {
@@ -226,23 +322,64 @@ object JsonParsers {
     }
 
     fun parseClaimsGeoJson(raw: String): List<Claim> {
-        return parseGeoJsonPoints(raw, PoiKind.CLAIM).map { poi ->
+        val root = json.parseToJsonElement(raw)
+        val features = when (root) {
+            is JsonObject -> root["features"]?.jsonArray ?: JsonArray(emptyList())
+            is JsonArray -> root
+            else -> JsonArray(emptyList())
+        }
+        return features.mapNotNull { el ->
+            val f = el.jsonObject
+            val geom = f["geometry"]?.jsonObject ?: return@mapNotNull null
+            if (geom.str("type") != "Point") return@mapNotNull null
+            val coords = geom["coordinates"]?.jsonArray ?: return@mapNotNull null
+            val x = coords.getOrNull(0)?.jsonPrimitive?.doubleOrNull ?: return@mapNotNull null
+            val z = coords.getOrNull(1)?.jsonPrimitive?.doubleOrNull ?: return@mapNotNull null
+            val props = f["properties"]?.jsonObject ?: JsonObject(emptyMap())
+            val name = (props.str("name") ?: return@mapNotNull null).substringBefore(" (N:")
+            val id = props.str("entityId") ?: return@mapNotNull null
             Claim(
-                entityId = poi.id,
-                name = poi.name,
-                tier = poi.tier ?: 0,
-                regionId = io.bitcraftmap.ru.domain.PrismProjection.regionIdAt(poi.x, poi.z),
+                entityId = id,
+                name = name,
+                tier = props.int("tier") ?: 0,
+                regionId = io.bitcraftmap.ru.domain.PrismProjection.regionIdAt(x, z),
                 regionName = null,
-                x = poi.x.toInt(),
-                z = poi.z.toInt(),
+                x = x.toInt(),
+                z = z.toInt(),
                 empireEntityId = null,
                 empireName = null,
                 memberCount = null,
                 supplies = null,
                 neutral = false,
                 numTiles = null,
+                hasBank = props.bool("has_bank") ?: props.bool("hasBank") ?: false,
+                hasMarket = props.bool("has_market") ?: props.bool("hasMarket") ?: false,
+                hasWaystone = props.bool("has_waystone") ?: props.bool("hasWaystone") ?: false,
             )
         }
+    }
+
+    fun parsePlayerSearch(raw: String): List<Pair<String, String>> {
+        val root = json.parseToJsonElement(raw).jsonObject
+        return root["players"]?.jsonArray?.mapNotNull { el ->
+            val o = el.jsonObject
+            val id = o.str("entityId") ?: return@mapNotNull null
+            val name = o.str("username") ?: return@mapNotNull null
+            id to name
+        }.orEmpty()
+    }
+
+    fun parsePlayerDetail(raw: String): io.bitcraftmap.ru.domain.MapPlayer? {
+        val root = json.parseToJsonElement(raw)
+        val obj = when (root) {
+            is JsonObject -> root["player"]?.jsonObject ?: root
+            else -> return null
+        }
+        val id = obj.str("entityId") ?: return null
+        val name = obj.str("username") ?: return null
+        val x = obj.int("teleportLocationX") ?: obj.int("locationX") ?: return null
+        val z = obj.int("teleportLocationZ") ?: obj.int("locationZ") ?: return null
+        return io.bitcraftmap.ru.domain.MapPlayer(id, name, x.toDouble(), z.toDouble())
     }
 
     fun parseTowers(raw: String): List<TowerTerritory> {
@@ -328,11 +465,17 @@ object JsonParsers {
                 tag = o.str("tag"),
                 sellOrders = o.int("sellOrders") ?: 0,
                 buyOrders = o.int("buyOrders") ?: 0,
+                itemType = o.int("itemType") ?: 0,
             )
         }
     }
 
     fun parseMarketOrders(raw: String): Pair<List<MarketOrder>, List<MarketOrder>> {
+        val book = parseMarketOrderBook(raw)
+        return book.sellOrders to book.buyOrders
+    }
+
+    fun parseMarketOrderBook(raw: String): MarketOrderBook {
         val root = json.parseToJsonElement(raw).jsonObject
         fun side(key: String, label: String) = root[key]?.jsonArray?.mapNotNull { el ->
             val o = el.jsonObject
@@ -343,12 +486,20 @@ object JsonParsers {
                 price = o.str("priceThreshold") ?: o.str("price") ?: "0",
                 quantity = o.str("quantity") ?: "0",
                 regionId = o.int("regionId"),
-                x = o.int("locationX") ?: o.int("x"),
-                z = o.int("locationZ") ?: o.int("z"),
+                x = o.int("claimLocationX") ?: o.int("locationX") ?: o.int("x"),
+                z = o.int("claimLocationZ") ?: o.int("locationZ") ?: o.int("z"),
                 side = label,
+                regionName = o.str("regionName"),
+                ownerUsername = o.str("ownerUsername"),
             )
         }.orEmpty()
-        return side("sellOrders", "sell") to side("buyOrders", "buy")
+        val stats = root["stats"]?.jsonObject
+        return MarketOrderBook(
+            sellOrders = side("sellOrders", "sell").sortedBy { it.price.toDoubleOrNull() ?: Double.MAX_VALUE },
+            buyOrders = side("buyOrders", "buy").sortedByDescending { it.price.toDoubleOrNull() ?: Double.MIN_VALUE },
+            lowestSell = stats?.str("lowestSell"),
+            highestBuy = stats?.str("highestBuy"),
+        )
     }
 
     fun parseGithubRelease(raw: String): GithubRelease {
@@ -397,6 +548,7 @@ object JsonParsers {
 
     private fun JsonObject.str(key: String): String? {
         val el = this[key] ?: return null
+        if (el is JsonNull) return null
         if (el is JsonPrimitive) {
             if (el.isString) return el.content
             return el.contentOrNull ?: el.content
@@ -406,18 +558,21 @@ object JsonParsers {
 
     private fun JsonObject.int(key: String): Int? {
         val el = this[key] ?: return null
+        if (el is JsonNull) return null
         val p = el as? JsonPrimitive ?: return null
         return p.intOrNull ?: p.content.toIntOrNull() ?: p.doubleOrNull?.toInt()
     }
 
     private fun JsonObject.long(key: String): Long? {
         val el = this[key] ?: return null
+        if (el is JsonNull) return null
         val p = el as? JsonPrimitive ?: return null
         return p.longOrNull ?: p.content.toLongOrNull()
     }
 
     private fun JsonObject.bool(key: String): Boolean? {
         val el = this[key] ?: return null
+        if (el is JsonNull) return null
         val p = el as? JsonPrimitive ?: return null
         return p.booleanOrNull ?: when (p.content) {
             "1", "true" -> true

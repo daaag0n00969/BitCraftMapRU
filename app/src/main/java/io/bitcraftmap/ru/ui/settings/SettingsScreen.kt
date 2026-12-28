@@ -3,8 +3,10 @@ package io.bitcraftmap.ru.ui.settings
 import android.content.Intent
 import android.net.Uri
 import android.text.format.Formatter
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -60,7 +62,10 @@ fun SettingsScreen(container: AppContainer) {
     ) {
         Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.headlineSmall)
         Text(stringResource(R.string.settings_theme), style = MaterialTheme.typography.titleMedium)
-        androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             FilterChip(theme == ThemeMode.SYSTEM, { scope.launch { container.settings.setTheme(ThemeMode.SYSTEM) } }, { Text(stringResource(R.string.theme_system)) })
             FilterChip(theme == ThemeMode.LIGHT, { scope.launch { container.settings.setTheme(ThemeMode.LIGHT) } }, { Text(stringResource(R.string.theme_light)) })
             FilterChip(theme == ThemeMode.DARK, { scope.launch { container.settings.setTheme(ThemeMode.DARK) } }, { Text(stringResource(R.string.theme_dark)) })
