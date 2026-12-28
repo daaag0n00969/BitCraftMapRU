@@ -50,18 +50,87 @@ class JsonParsersTest {
         )
         assertThat(timers.single().x).isEqualTo(26313)
         val search = JsonParsers.parseMarketSearch(
-            """{"data":{"items":[{"id":"2020083741","name":"Ambrosial Deluxe Ocean Fish Sticks","tier":6,"tag":"Meal","sellOrders":1,"buyOrders":1}]}}""",
+            """{"data":{"items":[{"id":"60000","name":"Argent Ore","tier":-1,"tag":"Precious Metal Ore","itemType":0,"hasSellOrders":true,"hasBuyOrders":true,"sellOrders":1,"buyOrders":1,"totalOrders":1}]}}""",
         )
         assertThat(search.single().sellOrders).isEqualTo(1)
+        assertThat(search.single().itemType).isEqualTo(0)
+        assertThat(search.single().name).isEqualTo("Argent Ore")
+    }
+
+    @Test
+    fun parsesMarketItemOrderBook() {
+        val book = JsonParsers.parseMarketOrderBook(
+            """
+            {
+              "sellOrders":[
+                {"entityId":"2","claimEntityId":"c2","claimName":"Aurora","regionId":12,"regionName":"Dalen","claimLocationX":10379,"claimLocationZ":19522,"priceThreshold":"5000","quantity":"3","ownerUsername":"balistafreak"},
+                {"entityId":"1","claimEntityId":"c1","claimName":"Newsolis","regionId":14,"regionName":"Evara","claimLocationX":1,"claimLocationZ":2,"priceThreshold":"10","quantity":"8","ownerUsername":"ann"}
+              ],
+              "buyOrders":[
+                {"entityId":"3","claimEntityId":"c3","claimName":"Moonlight Harbor","regionId":14,"regionName":"Evara","claimLocationX":27606,"claimLocationZ":20688,"priceThreshold":"1","quantity":"25","ownerUsername":"bob"},
+                {"entityId":"4","claimEntityId":"c4","claimName":"Bloomwick","regionId":7,"regionName":"Talora","claimLocationX":11403,"claimLocationZ":9938,"priceThreshold":"7","quantity":"2","ownerUsername":"cid"}
+              ],
+              "stats":{"lowestSell":10,"highestBuy":7,"sellOrderCount":2,"buyOrderCount":2}
+            }
+            """.trimIndent(),
+        )
+        assertThat(book.sellOrders.map { it.price }).containsExactly("10", "5000").inOrder()
+        assertThat(book.buyOrders.map { it.price }).containsExactly("7", "1").inOrder()
+        assertThat(book.sellOrders.first().claimName).isEqualTo("Newsolis")
+        assertThat(book.sellOrders.first().x).isEqualTo(1)
+        assertThat(book.sellOrders.first().ownerUsername).isEqualTo("ann")
+        assertThat(book.lowestSell).isEqualTo("10")
+        assertThat(book.highestBuy).isEqualTo("7")
+    }
+
+    @Test
+    fun parsesClaimCitizensAndInventories() {
+        val overview = JsonParsers.parseClaimOverview(
+            """{"claim":{"entityId":"1224979099632686395","name":"Mirniy Atom RU","regionId":17,"regionName":"Morven","ownerPlayerUsername":"Izyryg","numTiles":2118,"supplies":"9403","treasury":"133754","upkeepCost":24.86,"suppliesRunOut":1799845200000,"empireName":null,"locationX":14614,"locationZ":24836,"neutral":false,"tier":5}}""",
+        )
+        assertThat(overview).isNotNull()
+        assertThat(overview!!.claim.name).isEqualTo("Mirniy Atom RU")
+        assertThat(overview.ownerPlayerUsername).isEqualTo("Izyryg")
+        assertThat(overview.treasury).isEqualTo("133754")
+        assertThat(overview.suppliesRunOut).isEqualTo(1799845200000L)
+
+        val citizens = JsonParsers.parseCitizens(
+            """{"citizens":[{"entityId":"1","userName":"Tzar","skills":{"2":67,"10":65,"14":65},"totalLevel":878,"highestLevel":67}],"count":1,"skillNames":{"2":"Forestry","10":"Tailoring","14":"Foraging"}}""",
+        )
+        assertThat(citizens.citizens.single().userName).isEqualTo("Tzar")
+        assertThat(citizens.citizens.single().skills[2]).isEqualTo(67)
+        assertThat(citizens.skillNames[2]).isEqualTo("Forestry")
+
+        val inventories = JsonParsers.parseInventories(
+            """
+            {
+              "buildings":[
+                {"entityId":"b1","buildingName":"Simple Large Chest","buildingNickname":null,
+                 "inventory":[{"locked":false,"volume":1,"contents":{"item_id":11002,"quantity":20,"item_type":"item"}}]},
+                {"entityId":"b2","buildingName":"Storage","buildingNickname":"Еда",
+                 "inventory":[{"locked":false,"volume":1,"contents":{"item_id":11002,"quantity":5,"item_type":"item"}}]}
+              ],
+              "items":[{"id":11002,"name":"Stick","tier":1,"tag":"Stick","rarityStr":"Common"}],
+              "cargos":[]
+            }
+            """.trimIndent(),
+        )
+        assertThat(inventories.summary.single().quantity).isEqualTo(25)
+        assertThat(inventories.summary.single().name).isEqualTo("Stick")
+        assertThat(inventories.summary.single().buildings).contains("Simple Large Chest")
+        assertThat(inventories.buildings).hasSize(2)
     }
 
     @Test
     fun parsesPrismGeoJsonAndPandorumWorld() {
         val claims = JsonParsers.parseClaimsGeoJson(
-            """{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"entityId":"864691128777275978","name":"MATCHA Re","tier":7},"geometry":{"type":"Point","coordinates":[8993,19228]}}]}""",
+            """{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"entityId":"864691128777275978","name":"MATCHA Re","tier":7,"has_bank":1,"has_market":1,"has_waystone":1},"geometry":{"type":"Point","coordinates":[8993,19228]}}]}""",
         )
         assertThat(claims.single().name).isEqualTo("MATCHA Re")
         assertThat(claims.single().x).isEqualTo(8993)
+        assertThat(claims.single().hasBank).isTrue()
+        assertThat(claims.single().hasMarket).isTrue()
+        assertThat(claims.single().hasWaystone).isTrue()
         val caves = JsonParsers.parseGeoJsonPoints(
             """[{"type":"Feature","properties":{"name":"Large Luminite Cave (N: 5200, E: 4487)","size":2,"tier":5},"geometry":{"type":"Point","coordinates":[13460,15600]}}]""",
             PoiKind.CAVE,

@@ -33,6 +33,8 @@ class SettingsStore(private val context: Context) {
         runCatching { ThemeMode.valueOf(prefs[THEME] ?: ThemeMode.SYSTEM.name) }.getOrDefault(ThemeMode.SYSTEM)
     }
 
+    val favoriteClaimId: Flow<String?> = context.dataStore.data.map { prefs -> prefs[FAVORITE_CLAIM] }
+
     val filters: Flow<MapFilters> = context.dataStore.data.map { prefs ->
         MapFilters(
             biomes = prefs[BIOMES] ?: true,
@@ -52,6 +54,12 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setTheme(mode: ThemeMode) {
         context.dataStore.edit { it[THEME] = mode.name }
+    }
+
+    suspend fun setFavoriteClaim(id: String?) {
+        context.dataStore.edit { prefs ->
+            if (id.isNullOrBlank()) prefs.remove(FAVORITE_CLAIM) else prefs[FAVORITE_CLAIM] = id
+        }
     }
 
     suspend fun setFilters(filters: MapFilters) {
@@ -77,6 +85,7 @@ class SettingsStore(private val context: Context) {
 
     companion object {
         private val THEME = stringPreferencesKey("theme")
+        private val FAVORITE_CLAIM = stringPreferencesKey("favorite_claim")
         private val BIOMES = booleanPreferencesKey("biomes")
         private val CLAIMS = booleanPreferencesKey("claims")
         private val EMPIRES = booleanPreferencesKey("empires")

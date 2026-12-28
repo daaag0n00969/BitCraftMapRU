@@ -5,11 +5,41 @@ class RuDictionary(private val entries: Map<String, String>) {
 
     fun translate(english: String): String {
         if (english.isBlank()) return english
+        lookup(english)?.let { return it }
+        ResourceNameTranslator.translate(english)?.let { return it }
+        pluralCandidates(english).forEach { candidate ->
+            lookup(candidate)?.let { return it }
+            ResourceNameTranslator.translate(candidate)?.let { return it }
+        }
+        return english
+    }
+
+    fun hasTranslation(english: String): Boolean = translate(english) != english
+
+    fun englishKeysMatchingRussian(query: String): List<String> {
+        val q = query.trim()
+        if (q.length < 2) return emptyList()
+        return entries.entries
+            .filter { it.value.contains(q, ignoreCase = true) }
+            .map { it.key }
+    }
+
+    private fun lookup(english: String): String? {
         entries[english]?.let { return it }
         lower[english.lowercase()]?.let { return it }
         TAGS[english]?.let { return it }
         TAGS_LOWER[english.lowercase()]?.let { return it }
-        return english
+        return null
+    }
+
+    private fun pluralCandidates(english: String): List<String> {
+        val value = english.trim()
+        val out = mutableListOf<String>()
+        if (value.endsWith("ies") && value.length > 3) out += value.dropLast(3) + "y"
+        if (value.endsWith("ses") && value.length > 3) out += value.dropLast(2)
+        if (value.endsWith("s") && !value.endsWith("ss") && value.length > 1) out += value.dropLast(1)
+        if (!value.endsWith("s")) out += value + "s"
+        return out
     }
 
     fun searchBlob(english: String): String {

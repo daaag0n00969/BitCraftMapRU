@@ -20,7 +20,7 @@
 Release:
 
 ```bash
-./gradlew assembleRelease -PversionName=0.1.1 -PversionCode=101
+./gradlew assembleRelease -PversionName=0.1.2 -PversionCode=102
 ```
 
 Подпись release берётся из `KEYSTORE_PATH`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.

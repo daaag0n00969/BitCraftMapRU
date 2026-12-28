@@ -8,7 +8,8 @@
     <string name="nav_settings">Настройки</string>
 
     <string name="map_search_hint">Поиск: клейм, империя, регион, биом, ресурс, X, Z</string>
-    <string name="map_filters">Слои</string>
+    <string name="map_filters">Фильтры</string>
+    <string name="filters_with_count">Фильтры · %1$d</string>
     <string name="map_coords">X %1$d · Z %2$d · %3$s</string>
     <string name="map_coords_unknown">X %1$d · Z %2$d</string>
     <string name="map_region_picker">Регион</string>
@@ -50,6 +51,24 @@
     <string name="empire_claims">Клеймов: %1$d</string>
     <string name="empire_capital">Столица: %1$s</string>
     <string name="empire_leader">Правитель: %1$s</string>
+    <string name="settlement_open">Открыть поселение</string>
+    <string name="settlement_open_favorite">Моё поселение: %1$s</string>
+    <string name="settlement_pin">Сделать моим поселением</string>
+    <string name="settlement_unpin">Убрать из избранного</string>
+    <string name="settlement_overview">Обзор</string>
+    <string name="settlement_citizens">Жители</string>
+    <string name="settlement_storage">Склады</string>
+    <string name="settlement_owner">Владелец: %1$s</string>
+    <string name="settlement_tiles">Тайлов: %1$d</string>
+    <string name="settlement_supplies">Припасы: %1$s</string>
+    <string name="settlement_treasury">Казна: %1$s</string>
+    <string name="settlement_upkeep">Содержание: %1$s</string>
+    <string name="settlement_runout">Припасы кончатся: %1$s</string>
+    <string name="settlement_citizen_search">Поиск жителя</string>
+    <string name="settlement_sort_total">Суммарный уровень</string>
+    <string name="settlement_total_level">Суммарный уровень: %1$d</string>
+    <string name="settlement_summary">Сводка по предметам</string>
+    <string name="settlement_by_building">По постройкам</string>
 
     <string name="catalog_title">Ресурсы и справочник</string>
     <string name="catalog_search_hint">Поиск по-русски или по-английски</string>
@@ -76,14 +95,21 @@
     <string name="claims_offline">Bitjita недоступна. Показан снимок claims.geojson.</string>
 
     <string name="market_title">Рынок</string>
-    <string name="market_search_hint">Поиск предмета на рынке</string>
+    <string name="market_search_hint">Поиск по-русски или по-английски</string>
+    <string name="market_hub_search_hint">Поиск товара в этом центре</string>
     <string name="market_hubs">Торговые центры</string>
+    <string name="market_hub_goods">Товары торгового центра</string>
+    <string name="market_back_hubs">Назад</string>
     <string name="market_sell">Продажа</string>
     <string name="market_buy">Покупка</string>
     <string name="market_price">Цена: %1$s</string>
     <string name="market_qty">Кол-во: %1$s</string>
     <string name="market_claim">Клейм: %1$s</string>
-    <string name="market_empty">Введите название предмета, чтобы увидеть ордера</string>
+    <string name="market_seller">Продавец: %1$s</string>
+    <string name="market_lowest_sell">Мин. продажа: %1$s</string>
+    <string name="market_highest_buy">Макс. покупка: %1$s</string>
+    <string name="market_no_orders">Ордеров нет</string>
+    <string name="market_empty">Введите название предмета или откройте торговый центр</string>
     <string name="market_offline">Рынок Bitjita временно недоступен</string>
     <string name="traded_value">Оборот: %1$s</string>
 

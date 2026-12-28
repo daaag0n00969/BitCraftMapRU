@@ -10,8 +10,8 @@ plugins {
 
 val releaseCertSha256 = file("release-cert.sha256").readText().trim().lowercase()
 
-val resolvedVersionCode = (findProperty("versionCode") as String?)?.toIntOrNull() ?: 101
-val resolvedVersionName = (findProperty("versionName") as String?) ?: "0.1.1"
+val resolvedVersionCode = (findProperty("versionCode") as String?)?.toIntOrNull() ?: 102
+val resolvedVersionName = (findProperty("versionName") as String?) ?: "0.1.2"
 
 android {
     namespace = "io.bitcraftmap.ru"
@@ -130,6 +130,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     debugImplementation("androidx.compose.ui:ui-tooling")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 
     implementation("androidx.datastore:datastore-preferences:1.1.1")
     implementation("androidx.room:room-runtime:2.6.1")
@@ -148,4 +149,5 @@ dependencies {
     testImplementation("org.robolectric:robolectric:4.14.1")
     testImplementation("androidx.test:core:1.6.1")
     testImplementation("androidx.test.ext:junit:1.2.1")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
 }

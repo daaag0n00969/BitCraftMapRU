@@ -19,6 +19,50 @@ data class Claim(
     val hasWaystone: Boolean = false,
 )
 
+data class ClaimOverview(
+    val claim: Claim,
+    val ownerPlayerUsername: String?,
+    val treasury: String?,
+    val upkeepCost: String?,
+    val suppliesRunOut: Long?,
+)
+
+data class Citizen(
+    val entityId: String,
+    val userName: String,
+    val skills: Map<Int, Int>,
+    val totalLevel: Int,
+    val highestLevel: Int,
+)
+
+data class CitizensResponse(
+    val citizens: List<Citizen>,
+    val count: Int,
+    val skillNames: Map<Int, String>,
+)
+
+data class InventoryStack(
+    val itemId: Int,
+    val itemType: String,
+    val quantity: Int,
+    val name: String,
+    val tier: Int,
+    val tag: String?,
+    val buildings: List<String>,
+)
+
+data class InventoryBuilding(
+    val entityId: String,
+    val buildingName: String,
+    val buildingNickname: String?,
+    val stacks: List<InventoryStack>,
+)
+
+data class ClaimInventories(
+    val buildings: List<InventoryBuilding>,
+    val summary: List<InventoryStack>,
+)
+
 data class Empire(
     val entityId: String,
     val name: String,
@@ -78,7 +122,7 @@ data class MapPoi(
     val extra: String? = null,
 )
 
-enum class PoiKind { CLAIM, CAVE, DUNGEON, TEMPLE, RUIN, EMPIRE_RESOURCE, TREE, TOWER, TIMER, BOOKMARK, MARKET }
+enum class PoiKind { CLAIM, CAVE, DUNGEON, TEMPLE, RUIN, EMPIRE_RESOURCE, TREE, TOWER, TIMER, BOOKMARK, MARKET, BANK, WAYSTONE }
 
 data class BiomeShape(
     val biome: String,
@@ -104,6 +148,7 @@ data class MarketItemHit(
     val tag: String?,
     val sellOrders: Int,
     val buyOrders: Int,
+    val itemType: Int = 0,
 )
 
 data class MarketOrder(
@@ -116,6 +161,15 @@ data class MarketOrder(
     val x: Int?,
     val z: Int?,
     val side: String,
+    val regionName: String? = null,
+    val ownerUsername: String? = null,
+)
+
+data class MarketOrderBook(
+    val sellOrders: List<MarketOrder>,
+    val buyOrders: List<MarketOrder>,
+    val lowestSell: String? = null,
+    val highestBuy: String? = null,
 )
 
 data class GrowthTimer(

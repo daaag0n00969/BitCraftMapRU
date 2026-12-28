@@ -3,19 +3,19 @@ package io.bitcraftmap.ru.ui.catalog
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.bitcraftmap.ru.AppContainer
@@ -35,7 +36,7 @@ import io.bitcraftmap.ru.domain.Regions
 import io.bitcraftmap.ru.domain.SearchQuery
 import io.bitcraftmap.ru.ui.map.MapFocus
 
-private data class CatalogCard(
+internal data class CatalogCard(
     val title: String,
     val original: String,
     val subtitle: String,
@@ -44,7 +45,6 @@ private data class CatalogCard(
     val mapZ: Double? = null,
 )
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CatalogScreen(
     container: AppContainer,
@@ -55,9 +55,9 @@ fun CatalogScreen(
     var tab by remember { mutableIntStateOf(0) }
     var query by remember { mutableStateOf("") }
     var tier by remember { mutableStateOf<Int?>(null) }
-    var category by remember { mutableStateOf<String?>(null) }
     var biome by remember { mutableStateOf<String?>(null) }
     var regionId by remember { mutableStateOf<Int?>(null) }
+    var filtersOpen by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<CatalogCard?>(null) }
     val tabs = listOf(
         stringResource(R.string.tab_resources),
@@ -65,12 +65,12 @@ fun CatalogScreen(
         stringResource(R.string.tab_recipes),
         stringResource(R.string.tab_creatures),
     )
+    val activeFilters = listOfNotNull(tier, biome, regionId).size
 
-    val cards = remember(tab, query, tier, category, biome, regionId, dataTick) {
+    val cards = remember(tab, query, tier, biome, regionId, dataTick) {
         when (tab) {
             0 -> repo.resources.filter { res ->
                 (tier == null || res.tier == tier) &&
-                    (category == null || res.tag == category) &&
                     (biome == null || res.biomes.any { it.equals(biome, true) }) &&
                     SearchQuery.matches(
                         listOf(res.name, repo.dictionary.translate(res.name), res.tag, res.tag?.let(repo.dictionary::translate)),
@@ -97,7 +97,6 @@ fun CatalogScreen(
             }
             1 -> repo.items.filter { item ->
                 (tier == null || item.tier == tier) &&
-                    (category == null || item.tag == category) &&
                     SearchQuery.matches(listOf(item.name, repo.dictionary.translate(item.name), item.tag), query)
             }.take(200).map { item ->
                 CatalogCard(
@@ -134,56 +133,126 @@ fun CatalogScreen(
         }
     }
 
-    Column(Modifier.fillMaxSize().padding(12.dp)) {
-        Text(stringResource(R.string.catalog_title), style = MaterialTheme.typography.headlineSmall)
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-            placeholder = { Text(stringResource(R.string.catalog_search_hint)) },
-            singleLine = true,
-        )
-        PrimaryScrollableTabRow(selectedTabIndex = tab) {
-            tabs.forEachIndexed { index, title ->
-                Tab(selected = tab == index, onClick = { tab = index }, text = { Text(title) })
-            }
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("catalog_list"),
+        contentPadding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        item {
+            Text(stringResource(R.string.catalog_title), style = MaterialTheme.typography.headlineSmall)
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 8.dp)) {
-            FilterChip(selected = tier == null, onClick = { tier = null }, label = { Text(stringResource(R.string.all_tiers)) })
-            (1..10).forEach { t ->
-                FilterChip(selected = tier == t, onClick = { tier = t }, label = { Text(stringResource(R.string.tier_named, t)) })
-            }
+        item {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                placeholder = { Text(stringResource(R.string.catalog_search_hint)) },
+                singleLine = true,
+            )
         }
-        if (tab == 0) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilterChip(selected = biome == null, onClick = { biome = null }, label = { Text(stringResource(R.string.all_biomes)) })
-                Biomes.ALL.filter { it.nameEn != "Ocean" }.forEach { b ->
-                    FilterChip(selected = biome == b.nameEn, onClick = { biome = b.nameEn }, label = { Text(b.nameRu) })
-                }
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
-                FilterChip(selected = regionId == null, onClick = { regionId = null }, label = { Text(stringResource(R.string.map_all_regions)) })
-                Regions.ALL.forEach { r ->
-                    FilterChip(
-                        selected = regionId == r.id,
-                        onClick = { regionId = r.id },
-                        label = { Text(stringResource(R.string.region_named, r.id, r.nameRu)) },
+        item {
+            TabRow(selectedTabIndex = tab) {
+                tabs.forEachIndexed { index, title ->
+                    Tab(
+                        selected = tab == index,
+                        onClick = { tab = index },
+                        text = { Text(title, maxLines = 1) },
                     )
                 }
             }
         }
-        LazyColumn(Modifier.fillMaxSize()) {
-            if (cards.isEmpty()) item { Text(stringResource(R.string.empty_search), Modifier.padding(16.dp)) }
-            items(cards.take(300)) { card ->
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { selected = card }
-                        .padding(vertical = 10.dp),
-                ) {
-                    Text(card.title, style = MaterialTheme.typography.titleMedium)
-                    Text(card.subtitle, style = MaterialTheme.typography.bodySmall)
+        item {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(top = 8.dp),
+            ) {
+                item {
+                    FilterChip(
+                        selected = filtersOpen || activeFilters > 0,
+                        onClick = { filtersOpen = !filtersOpen },
+                        label = {
+                            Text(
+                                if (activeFilters > 0) {
+                                    stringResource(R.string.filters_with_count, activeFilters)
+                                } else {
+                                    stringResource(R.string.map_filters)
+                                },
+                            )
+                        },
+                    )
                 }
+                item {
+                    FilterChip(
+                        selected = tier == null,
+                        onClick = { tier = null },
+                        label = { Text(stringResource(R.string.all_tiers)) },
+                    )
+                }
+                items((1..10).toList()) { t ->
+                    FilterChip(
+                        selected = tier == t,
+                        onClick = { tier = t },
+                        label = { Text(stringResource(R.string.tier_named, t)) },
+                    )
+                }
+            }
+        }
+        if (filtersOpen && tab == 0) {
+            item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item {
+                        FilterChip(
+                            selected = biome == null,
+                            onClick = { biome = null },
+                            label = { Text(stringResource(R.string.all_biomes)) },
+                        )
+                    }
+                    items(Biomes.ALL.filter { it.nameEn != "Ocean" }) { b ->
+                        FilterChip(
+                            selected = biome == b.nameEn,
+                            onClick = { biome = b.nameEn },
+                            label = { Text(b.nameRu) },
+                        )
+                    }
+                }
+            }
+            item {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item {
+                        FilterChip(
+                            selected = regionId == null,
+                            onClick = { regionId = null },
+                            label = { Text(stringResource(R.string.map_all_regions)) },
+                        )
+                    }
+                    items(Regions.ALL) { r ->
+                        FilterChip(
+                            selected = regionId == r.id,
+                            onClick = { regionId = r.id },
+                            label = { Text(stringResource(R.string.region_named, r.id, r.nameRu)) },
+                        )
+                    }
+                }
+            }
+        }
+        if (cards.isEmpty()) {
+            item { Text(stringResource(R.string.empty_search), Modifier.padding(16.dp)) }
+        }
+        items(cards.take(300), key = { "${it.original}-${it.subtitle}-${it.title}" }) { card ->
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { selected = card }
+                    .padding(vertical = 10.dp)
+                    .testTag("catalog_card"),
+            ) {
+                Text(card.title, style = MaterialTheme.typography.titleMedium)
+                if (card.title != card.original) {
+                    Text(card.original, style = MaterialTheme.typography.bodySmall)
+                }
+                Text(card.subtitle, style = MaterialTheme.typography.bodySmall)
             }
         }
     }
