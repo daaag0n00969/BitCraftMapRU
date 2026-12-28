@@ -1,0 +1,280 @@
+package io.bitcraftmap.ru.ui.map
+
+import android.graphics.Bitmap
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import io.bitcraftmap.ru.data.BiomeShape
+import io.bitcraftmap.ru.data.Claim
+import io.bitcraftmap.ru.data.Empire
+import io.bitcraftmap.ru.data.GrowthTimer
+import io.bitcraftmap.ru.data.MapPoi
+import io.bitcraftmap.ru.data.TileCache
+import io.bitcraftmap.ru.data.TowerTerritory
+import io.bitcraftmap.ru.data.db.BookmarkEntity
+import io.bitcraftmap.ru.domain.Biomes
+import io.bitcraftmap.ru.domain.PrismProjection
+import io.bitcraftmap.ru.domain.Regions
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.floor
+
+data class MapLayers(
+    val claims: List<Claim>,
+    val empires: List<Empire>,
+    val caves: List<MapPoi>,
+    val timers: List<GrowthTimer>,
+    val towers: List<TowerTerritory>,
+    val biomes: List<BiomeShape>,
+    val bookmarks: List<BookmarkEntity>,
+    val showBiomes: Boolean,
+    val showClaims: Boolean,
+    val showEmpires: Boolean,
+    val showCaves: Boolean,
+    val showTimers: Boolean,
+    val showBookmarks: Boolean,
+    val showRoads: Boolean,
+    val gameBase: Boolean,
+    val selectedRegionId: Int?,
+)
+
+@Composable
+fun MapCanvas(
+    camera: MapCamera,
+    tiles: TileCache,
+    layers: MapLayers,
+    onTapGame: (Double, Double) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val bitmaps = remember { mutableStateMapOf<String, Bitmap>() }
+    val scope = rememberCoroutineScope()
+    val native = PrismProjection.nativeZoom(camera.zoom)
+    val base = if (layers.gameBase) PrismProjection.GAME_TILES else PrismProjection.TERRAIN_TILES
+
+    val visible = remember(camera.centerX, camera.centerZ, camera.zoom, camera.viewWidth, camera.viewHeight, native) {
+        visibleTiles(camera, native)
+    }
+
+    LaunchedEffect(visible, base, layers.showRoads) {
+        val needed = visible.toMutableList()
+        needed.forEach { tile ->
+            val key = "$base/${tile.z}/${tile.x}/${tile.y}"
+            if (!bitmaps.containsKey(key)) {
+                scope.launch {
+                    val bmp = withContext(Dispatchers.IO) { tiles.get(base, tile) }
+                    if (bmp != null) bitmaps[key] = bmp
+                }
+            }
+            if (layers.showRoads) {
+                val roadKey = "${PrismProjection.ROAD_TILES}/${tile.z}/${tile.x}/${tile.y}"
+                if (!bitmaps.containsKey(roadKey)) {
+                    scope.launch {
+                        val bmp = withContext(Dispatchers.IO) { tiles.get(PrismProjection.ROAD_TILES, tile) }
+                        if (bmp != null) bitmaps[roadKey] = bmp
+                    }
+                }
+            }
+        }
+    }
+
+    Canvas(
+        modifier = modifier
+            .fillMaxSize()
+            .onSizeChanged {
+                camera.viewWidth = it.width.toFloat()
+                camera.viewHeight = it.height.toFloat()
+            }
+            .pointerInput(Unit) {
+                detectTransformGestures { centroid, pan, zoom, _ ->
+                    camera.panBy(pan.x, pan.y)
+                    if (zoom != 1f) camera.zoomBy(zoom, centroid)
+                }
+            }
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val (x, z) = camera.screenToGame(offset)
+                    onTapGame(x, z)
+                }
+            },
+    ) {
+        drawRect(Color(0xFF18364E))
+        val scaleUp = PrismProjection.scale(camera.zoom) / PrismProjection.scale(native.toDouble())
+        visible.forEach { tile ->
+            val key = "$base/${tile.z}/${tile.x}/${tile.y}"
+            val bmp = bitmaps[key] ?: return@forEach
+            val leftNative = tile.x * PrismProjection.TILE_SIZE.toDouble()
+            val topNative = tile.y * PrismProjection.TILE_SIZE.toDouble()
+            val c = PrismProjection.project(camera.centerX, camera.centerZ, camera.zoom)
+            val left = size.width / 2f + ((leftNative * scaleUp) - c.x).toFloat()
+            val top = size.height / 2f + ((topNative * scaleUp) - c.y).toFloat()
+            val drawSize = (PrismProjection.TILE_SIZE * scaleUp).toFloat()
+            drawImage(
+                image = bmp.asImageBitmap(),
+                dstOffset = androidx.compose.ui.unit.IntOffset(left.toInt(), top.toInt()),
+                dstSize = androidx.compose.ui.unit.IntSize(drawSize.toInt() + 1, drawSize.toInt() + 1),
+            )
+            if (layers.showRoads) {
+                val road = bitmaps["${PrismProjection.ROAD_TILES}/${tile.z}/${tile.x}/${tile.y}"]
+                if (road != null) {
+                    drawImage(
+                        image = road.asImageBitmap(),
+                        dstOffset = androidx.compose.ui.unit.IntOffset(left.toInt(), top.toInt()),
+                        dstSize = androidx.compose.ui.unit.IntSize(drawSize.toInt() + 1, drawSize.toInt() + 1),
+                    )
+                }
+            }
+        }
+
+        if (layers.showBiomes) {
+            layers.biomes.forEach { shape ->
+                if (shape.points.size < 3) return@forEach
+                val path = Path()
+                shape.points.forEachIndexed { index, (ax, ay) ->
+                    val (gx, gz) = PrismProjection.atlasToGame(ax, ay)
+                    val p = camera.gameToScreen(gx, gz)
+                    if (index == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
+                }
+                path.close()
+                val color = Color(Biomes.byEn(shape.biome)?.color ?: 0xFF686C70).copy(alpha = 0.28f)
+                drawPath(path, color)
+            }
+            Regions.ALL.forEach { region ->
+                val cell = PrismProjection.REGION_CELL
+                val x0 = PrismProjection.PLAYABLE_ORIGIN + region.col * cell
+                val z1 = PrismProjection.PLAYABLE_ORIGIN + (3 - region.rowFromNorth) * cell
+                val z0 = z1 - cell
+                val a = camera.gameToScreen(x0, z1)
+                val b = camera.gameToScreen(x0 + cell, z0)
+                val selected = layers.selectedRegionId == region.id
+                drawRect(
+                    color = if (selected) Color(0xAAF0D060) else Color(0x66FFFFFF),
+                    topLeft = Offset(minOf(a.x, b.x), minOf(a.y, b.y)),
+                    size = Size(kotlin.math.abs(b.x - a.x), kotlin.math.abs(b.y - a.y)),
+                    style = Stroke(width = if (selected) 4f else 2f),
+                )
+            }
+        }
+
+        if (layers.showEmpires) {
+            layers.towers.forEach { tower ->
+                if (tower.outline.size >= 3) {
+                    val path = Path()
+                    tower.outline.forEachIndexed { index, (x, z) ->
+                        val p = camera.gameToScreen(x, z)
+                        if (index == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
+                    }
+                    path.close()
+                    val fill = parseColor(tower.fillColor).copy(alpha = 0.22f)
+                    drawPath(path, fill)
+                    drawPath(path, parseColor(tower.fillColor), style = Stroke(2f))
+                }
+                val p = camera.gameToScreen(tower.x, tower.z)
+                drawCircle(parseColor(tower.fillColor), 6f, p)
+            }
+            layers.empires.forEach { empire ->
+                val p = camera.gameToScreen(empire.x.toDouble(), empire.z.toDouble())
+                drawCircle(Color(0xFFE0C060), 8f, p)
+            }
+        }
+
+        if (layers.showCaves) {
+            layers.caves.forEach { cave ->
+                val p = camera.gameToScreen(cave.x, cave.z)
+                drawCircle(Color(0xFF8E6BBE), 4.5f, p)
+            }
+        }
+
+        if (layers.showTimers) {
+            layers.timers.forEach { timer ->
+                val p = camera.gameToScreen(timer.x.toDouble(), timer.z.toDouble())
+                drawCircle(Color(0xFFEF8A3A), 5f, p)
+            }
+        }
+
+        if (layers.showClaims) {
+            layers.claims.forEach { claim ->
+                if (layers.selectedRegionId != null && claim.regionId != null && claim.regionId != layers.selectedRegionId) {
+                    return@forEach
+                }
+                val p = camera.gameToScreen(claim.x.toDouble(), claim.z.toDouble())
+                val color = when {
+                    claim.tier >= 7 -> Color(0xFFE8C547)
+                    claim.tier >= 4 -> Color(0xFF7DCEA0)
+                    else -> Color(0xFF5DADE2)
+                }
+                drawCircle(color, 5.5f + claim.tier * 0.3f, p)
+            }
+        }
+
+        if (layers.showBookmarks) {
+            layers.bookmarks.forEach { mark ->
+                val p = camera.gameToScreen(mark.x, mark.z)
+                drawCircle(Color(0xFFFF6B6B), 7f, p)
+            }
+        }
+    }
+}
+
+private fun visibleTiles(camera: MapCamera, native: Int): List<PrismProjection.TileId> {
+    val corners = listOf(
+        camera.screenToGame(Offset(0f, 0f)),
+        camera.screenToGame(Offset(camera.viewWidth, 0f)),
+        camera.screenToGame(Offset(0f, camera.viewHeight)),
+        camera.screenToGame(Offset(camera.viewWidth, camera.viewHeight)),
+    )
+    val xs = corners.map { it.first }
+    val zs = corners.map { it.second }
+    val minX = xs.min()
+    val maxX = xs.max()
+    val minZ = zs.min()
+    val maxZ = zs.max()
+    val samples = listOf(
+        PrismProjection.tileOf(minX, minZ, native.toDouble()),
+        PrismProjection.tileOf(maxX, minZ, native.toDouble()),
+        PrismProjection.tileOf(minX, maxZ, native.toDouble()),
+        PrismProjection.tileOf(maxX, maxZ, native.toDouble()),
+    )
+    val minTX = samples.minOf { it.x } - 1
+    val maxTX = samples.maxOf { it.x } + 1
+    val minTY = samples.minOf { it.y } - 1
+    val maxTY = samples.maxOf { it.y } + 1
+    val out = mutableListOf<PrismProjection.TileId>()
+    for (x in minTX..maxTX) {
+        for (y in minTY..maxTY) {
+            if (y >= 0) continue
+            out += PrismProjection.TileId(native, x, y)
+        }
+    }
+    return out.take(80)
+}
+
+private fun parseColor(hex: String?): Color {
+    if (hex.isNullOrBlank()) return Color(0xFF88AACC)
+    val clean = hex.removePrefix("#")
+    return try {
+        val value = clean.toLong(16)
+        if (clean.length <= 6) Color(0xFF000000 or value) else Color(value)
+    } catch (_: Exception) {
+        Color(0xFF88AACC)
+    }
+}
+
+@Suppress("unused")
+private fun floorTile(v: Double) = floor(v)

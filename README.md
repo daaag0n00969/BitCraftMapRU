@@ -1,2 +1,28 @@
 # BitCraftMapRU
-Интерактивная карта и справочник BitCraft Online для Android (на русском языке)
+
+Интерактивная карта и справочник BitCraft Online для Android. Интерфейс на русском языке.
+
+## Возможности
+
+- Карта мира на тайлах prism (`terrain` / `game` / `roads`) с отрицательной осью Y
+- Слои биомов, клеймов, империй, пещер и таймеров роста ресурсов
+- Справочник ресурсов, предметов, рецептов и существ
+- Живые клеймы, империи и рынок Bitjita
+- Локальные метки, поиск и переход «Показать на карте»
+- Автообновление с GitHub Releases с проверкой SHA-256 и pin-сертификата
+
+## Сборка
+
+```bash
+./gradlew testDebugUnitTest lintDebug assembleDebug
+```
+
+Release:
+
+```bash
+./gradlew assembleRelease -PversionName=0.1.0 -PversionCode=100
+```
+
+Подпись release берётся из `KEYSTORE_PATH`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
+
+Репозиторий: https://github.com/daaag0n00969/BitCraftMapRU
