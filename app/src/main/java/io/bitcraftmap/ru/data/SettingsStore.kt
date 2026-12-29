@@ -36,6 +36,10 @@ class SettingsStore(private val context: Context) {
 
     val favoriteClaimId: Flow<String?> = context.dataStore.data.map { prefs -> prefs[FAVORITE_CLAIM] }
 
+    val trackedResourceIds: Flow<List<Int>> = context.dataStore.data.map { prefs ->
+        prefs[TRACKED_RESOURCES].orEmpty().split(',').mapNotNull { it.toIntOrNull() }
+    }
+
     val filters: Flow<MapFilters> = context.dataStore.data.map { prefs ->
         MapFilters(
             biomes = prefs[BIOMES] ?: true,
@@ -56,6 +60,12 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setTheme(mode: ThemeMode) {
         context.dataStore.edit { it[THEME] = mode.name }
+    }
+
+    suspend fun setTrackedResourceIds(ids: List<Int>) {
+        context.dataStore.edit { prefs ->
+            if (ids.isEmpty()) prefs.remove(TRACKED_RESOURCES) else prefs[TRACKED_RESOURCES] = ids.distinct().joinToString(",")
+        }
     }
 
     suspend fun setFavoriteClaim(id: String?) {
@@ -89,6 +99,7 @@ class SettingsStore(private val context: Context) {
     companion object {
         private val THEME = stringPreferencesKey("theme")
         private val FAVORITE_CLAIM = stringPreferencesKey("favorite_claim")
+        private val TRACKED_RESOURCES = stringPreferencesKey("tracked_resources")
         private val BIOMES = booleanPreferencesKey("biomes")
         private val CLAIMS = booleanPreferencesKey("claims")
         private val EMPIRES = booleanPreferencesKey("empires")

@@ -187,6 +187,45 @@ class WorldRepository(
         JsonParsers.parseInventories(http.get("https://bitjita.com/api/claims/$id/inventories"))
     }
 
+    suspend fun resourceLocations(resourceId: Int, regionId: Int): List<io.bitcraftmap.ru.data.ResourcePoint> =
+        withContext(Dispatchers.IO) {
+            JsonParsers.parseResourceLocations(
+                cachedGet(
+                    "resloc-$resourceId-$regionId",
+                    "https://bitjita.com/api/resources/$resourceId/locations?regionId=$regionId",
+                    5 * 60_000,
+                ),
+                resourceId,
+            )
+        }
+
+    suspend fun claimBuildings(id: String) = withContext(Dispatchers.IO) {
+        JsonParsers.parseClaimBuildings(http.get("https://bitjita.com/api/claims/$id/buildings"))
+    }
+
+    suspend fun claimResearch(id: String) = withContext(Dispatchers.IO) {
+        JsonParsers.parseClaimResearch(http.get("https://bitjita.com/api/claims/$id/research"))
+    }
+
+    suspend fun claimConstruction(id: String) = withContext(Dispatchers.IO) {
+        JsonParsers.parseConstruction(http.get("https://bitjita.com/api/claims/$id/construction"))
+    }
+
+    suspend fun claimCrafts(id: String) = withContext(Dispatchers.IO) {
+        JsonParsers.parsePublicCrafts(cachedGet("crafts", "https://bitjita.com/api/crafts", 2 * 60_000), id)
+    }
+
+    suspend fun claimMarketListings(id: String, side: String) = withContext(Dispatchers.IO) {
+        JsonParsers.parseMarketListings(
+            http.get("https://bitjita.com/api/claims/$id/market/listings?side=$side&limit=100"),
+            side,
+        )
+    }
+
+    suspend fun playerEquipment(playerId: String) = withContext(Dispatchers.IO) {
+        JsonParsers.parsePlayerEquipment(http.get("https://bitjita.com/api/players/$playerId/equipment"))
+    }
+
     fun resourceCategories(): List<String> =
         resources.mapNotNull { it.tag }.distinct().sorted()
 

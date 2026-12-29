@@ -26,6 +26,7 @@ import io.bitcraftmap.ru.data.Claim
 import io.bitcraftmap.ru.data.Empire
 import io.bitcraftmap.ru.data.GrowthTimer
 import io.bitcraftmap.ru.data.MapPoi
+import io.bitcraftmap.ru.data.ResourcePoint
 import io.bitcraftmap.ru.data.TileCache
 import io.bitcraftmap.ru.data.TowerTerritory
 import io.bitcraftmap.ru.data.db.BookmarkEntity
@@ -34,6 +35,7 @@ import io.bitcraftmap.ru.domain.CaveLayer
 import io.bitcraftmap.ru.domain.MapViewport
 import io.bitcraftmap.ru.domain.PrismProjection
 import io.bitcraftmap.ru.domain.Regions
+import io.bitcraftmap.ru.domain.ResourcePoints
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -47,6 +49,7 @@ data class MapLayers(
     val towers: List<TowerTerritory>,
     val biomes: List<BiomeShape>,
     val bookmarks: List<BookmarkEntity>,
+    val resourceLayers: List<Pair<Int, List<ResourcePoint>>> = emptyList(),
     val showBiomes: Boolean,
     val showClaims: Boolean,
     val showEmpires: Boolean,
@@ -224,6 +227,22 @@ fun MapCanvas(
                 } else {
                     drawCircle(color, 6.5f, p)
                     drawCircle(Color(0xEEFFFFFF), 6.5f, p, style = Stroke(1.4f))
+                }
+            }
+        }
+
+        if (layers.resourceLayers.isNotEmpty()) {
+            val viewport = cameraViewport(camera)
+            layers.resourceLayers.forEachIndexed { index, (_, points) ->
+                ResourcePoints.markers(points, camera.zoom, viewport, index).forEach { marker ->
+                    val p = camera.gameToScreen(marker.x, marker.z)
+                    if (p.x < -20f || p.y < -20f || p.x > size.width + 20f || p.y > size.height + 20f) return@forEach
+                    val color = Color(ResourcePoints.colorFor(marker.colorIndex))
+                    if (marker.count > 1) {
+                        drawCircle(color.copy(alpha = 0.85f), 9f, p)
+                    } else {
+                        drawCircle(color, 4.2f, p)
+                    }
                 }
             }
         }

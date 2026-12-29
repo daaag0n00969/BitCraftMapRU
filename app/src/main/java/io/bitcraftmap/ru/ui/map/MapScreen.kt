@@ -48,6 +48,7 @@ import io.bitcraftmap.ru.R
 import io.bitcraftmap.ru.data.Claim
 import io.bitcraftmap.ru.data.MapFilters
 import io.bitcraftmap.ru.data.MapPoi
+import io.bitcraftmap.ru.data.ResourcePoint
 import io.bitcraftmap.ru.data.db.BookmarkEntity
 import io.bitcraftmap.ru.domain.CaveLayer
 import io.bitcraftmap.ru.domain.MapBookmark
@@ -56,6 +57,7 @@ import io.bitcraftmap.ru.domain.MapSearch
 import io.bitcraftmap.ru.domain.MapSearchIndex
 import io.bitcraftmap.ru.domain.PrismProjection
 import io.bitcraftmap.ru.domain.Regions
+import io.bitcraftmap.ru.domain.SearchQuery
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.hypot
@@ -74,11 +76,16 @@ fun MapScreen(
     val scope = rememberCoroutineScope()
     val filters by container.settings.filters.collectAsStateWithLifecycle(MapFilters())
     val bookmarks by container.database.bookmarks().observeAll().collectAsStateWithLifecycle(emptyList())
+    val trackedIds by container.settings.trackedResourceIds.collectAsStateWithLifecycle(emptyList())
     var query by remember { mutableStateOf("") }
     var showFilters by remember { mutableStateOf(false) }
     var selectedClaim by remember { mutableStateOf<Claim?>(null) }
     var selectedCave by remember { mutableStateOf<MapPoi?>(null) }
     var selectedCluster by remember { mutableStateOf<Pair<Double, Double>?>(null) }
+    var showResources by remember { mutableStateOf(false) }
+    var resourceQuery by remember { mutableStateOf("") }
+    var resourcePoints by remember { mutableStateOf<Map<Int, List<ResourcePoint>>>(emptyMap()) }
+    var resourceError by remember { mutableStateOf<String?>(null) }
     var bookmarkDraft by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     var bookmarkName by remember { mutableStateOf("") }
     var bookmarkNote by remember { mutableStateOf("") }
@@ -143,6 +150,27 @@ fun MapScreen(
     val visibleCaves = remember(repo.caves, filters.caves, filters.caveTier, filters.selectedRegionId, dataTick) {
         CaveLayer.filter(repo.caves, filters.caves, filters.caveTier, filters.selectedRegionId)
     }
+    val resourceRegion = filters.selectedRegionId ?: region
+    LaunchedEffect(trackedIds, resourceRegion) {
+        if (trackedIds.isEmpty() || resourceRegion == null) {
+            resourcePoints = emptyMap()
+            resourceError = if (trackedIds.isNotEmpty() && resourceRegion == null) {
+                "Выберите регион, чтобы показать точки ресурсов"
+            } else {
+                null
+            }
+            return@LaunchedEffect
+        }
+        val loaded = mutableMapOf<Int, List<ResourcePoint>>()
+        var failed = false
+        trackedIds.forEach { id ->
+            runCatching { repo.resourceLocations(id, resourceRegion) }
+                .onSuccess { loaded[id] = it }
+                .onFailure { failed = true }
+        }
+        resourcePoints = loaded
+        resourceError = if (failed) "Не удалось загрузить точки ресурсов. Показаны сохранённые данные, если они есть." else null
+    }
 
     Box(Modifier.fillMaxSize()) {
         MapCanvas(
@@ -156,6 +184,7 @@ fun MapScreen(
                 towers = repo.towers,
                 biomes = repo.biomeShapes,
                 bookmarks = bookmarks,
+                resourceLayers = trackedIds.map { id -> id to resourcePoints[id].orEmpty() },
                 showBiomes = filters.biomes,
                 showClaims = filters.claims,
                 showEmpires = filters.empires,
@@ -220,6 +249,27 @@ fun MapScreen(
                     }
                 }
             }
+            Row(
+                Modifier.fillMaxWidth().padding(top = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                FilterChip(
+                    selected = showResources || trackedIds.isNotEmpty(),
+                    onClick = { showResources = true },
+                    label = { Text("Ресурсы · ${trackedIds.size}") },
+                )
+                trackedIds.forEach { id ->
+                    val name = repo.resources.find { it.id == id }?.name ?: id.toString()
+                    FilterChip(
+                        selected = true,
+                        onClick = {
+                            scope.launch { container.settings.setTrackedResourceIds(trackedIds - id) }
+                        },
+                        label = { Text(repo.dictionary.translate(name), maxLines = 1) },
+                    )
+                }
+            }
+            resourceError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.padding(top = 8.dp),
@@ -266,6 +316,45 @@ fun MapScreen(
                 .padding(16.dp),
         ) {
             Icon(Icons.Default.AddLocationAlt, contentDescription = stringResource(R.string.bookmark_add))
+        }
+    }
+
+    if (showResources) {
+        ModalBottomSheet(onDismissRequest = { showResources = false }) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Точки ресурсов", style = MaterialTheme.typography.titleLarge)
+                OutlinedTextField(
+                    resourceQuery,
+                    { resourceQuery = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("Поиск по-русски или по-английски") },
+                    singleLine = true,
+                )
+                val filtered = repo.resources.filter { res ->
+                    (filters.resourceTier == null || res.tier == filters.resourceTier) &&
+                        (filters.resourceTag == null || res.tag == filters.resourceTag) &&
+                        SearchQuery.matches(
+                            listOf(res.name, repo.dictionary.translate(res.name), res.tag, res.tag?.let(repo.dictionary::translate)),
+                            resourceQuery,
+                        )
+                }.take(40)
+                LazyColumn(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
+                    items(filtered, key = { it.id }) { res ->
+                        val selected = res.id in trackedIds
+                        TextButton(onClick = {
+                            scope.launch {
+                                val next = if (selected) trackedIds - res.id else (trackedIds + res.id).take(6)
+                                container.settings.setTrackedResourceIds(next)
+                            }
+                        }) {
+                            Text(
+                                "${if (selected) "✓ " else ""}${repo.dictionary.translate(res.name)} · T${res.tier}",
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 
