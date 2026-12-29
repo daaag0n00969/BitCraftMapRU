@@ -17,8 +17,10 @@ object SearchQuery {
     }
 
     fun matches(haystacks: List<String?>, query: String): Boolean {
-        val q = query.trim()
+        val q = NameNormalizer.normalize(query)
         if (q.isEmpty()) return true
-        return haystacks.any { it?.contains(q, ignoreCase = true) == true }
+        return haystacks.any { haystack ->
+            haystack != null && NameNormalizer.normalize(haystack).contains(q, ignoreCase = true)
+        }
     }
 }

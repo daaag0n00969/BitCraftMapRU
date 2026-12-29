@@ -15,6 +15,8 @@ class MapSearchTest {
             ResourceEntry(2, "Rich Ferralith Vein", 1, "Ore Vein", null),
             ResourceEntry(3, "Sticks", 1, "Stick", null),
             ResourceEntry(4, "Oak Tree", 1, "Tree", null),
+            ResourceEntry(5, "Bamboo", 1, "Fiber Plant", null),
+            ResourceEntry(6, "Blueberry Bush", 1, "Berry", null),
         ),
         caves = listOf(
             MapPoi("c1", "Large Ferralith Cave", 12000.0, 16000.0, PoiKind.CAVE, 1),
@@ -45,5 +47,15 @@ class MapSearchTest {
     fun dungeonSynonymFindsDungeons() {
         val hits = MapSearch.search("данж", index)
         assertThat(hits.any { it.subtitle.startsWith("Подземелье") }).isTrue()
+    }
+
+    @Test
+    fun searchFindsResourcesByRussianAndEnglishNames() {
+        val russian = MapSearch.search("бамбук", index)
+        val english = MapSearch.search("  Bamboo  ", index)
+        val berry = MapSearch.search("черник", index)
+        assertThat(russian.any { it.title == "Бамбук" && it.subtitle.contains("Bamboo") }).isTrue()
+        assertThat(english.any { it.title == "Бамбук" }).isTrue()
+        assertThat(berry.any { it.title == "Куст черники" }).isTrue()
     }
 }

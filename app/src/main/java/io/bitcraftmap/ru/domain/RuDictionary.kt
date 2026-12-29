@@ -1,27 +1,35 @@
 package io.bitcraftmap.ru.domain
 
-class RuDictionary(private val entries: Map<String, String>) {
-    private val lower = entries.entries.associate { it.key.lowercase() to it.value }
+class RuDictionary(entries: Map<String, String>) {
+    private val entries = entries.entries.associate { NameNormalizer.normalize(it.key) to it.value }
+    private val lower = this.entries.entries.associate { it.key.lowercase() to it.value }
 
     fun translate(english: String): String {
         if (english.isBlank()) return english
-        lookup(english)?.let { return it }
-        ResourceNameTranslator.translate(english)?.let { return it }
-        pluralCandidates(english).forEach { candidate ->
+        val normalized = NameNormalizer.normalize(english)
+        lookup(normalized)?.let { return it }
+        ResourceNameTranslator.translate(normalized)?.let { return it }
+        ExtraNameTranslations.lookup(normalized)?.let { return it }
+        pluralCandidates(normalized).forEach { candidate ->
             lookup(candidate)?.let { return it }
             ResourceNameTranslator.translate(candidate)?.let { return it }
+            ExtraNameTranslations.lookup(candidate)?.let { return it }
         }
         return english
     }
 
-    fun hasTranslation(english: String): Boolean = translate(english) != english
+    fun hasTranslation(english: String): Boolean {
+        val translated = translate(english)
+        return translated != english && translated != NameNormalizer.normalize(english)
+    }
 
     fun englishKeysMatchingRussian(query: String): List<String> {
-        val q = query.trim()
+        val q = NameNormalizer.normalize(query)
         if (q.length < 2) return emptyList()
-        return entries.entries
+        val fromDictionary = entries.entries
             .filter { it.value.contains(q, ignoreCase = true) }
             .map { it.key }
+        return (fromDictionary + ExtraNameTranslations.keysMatchingRussian(q)).distinct()
     }
 
     private fun lookup(english: String): String? {
@@ -33,7 +41,7 @@ class RuDictionary(private val entries: Map<String, String>) {
     }
 
     private fun pluralCandidates(english: String): List<String> {
-        val value = english.trim()
+        val value = NameNormalizer.normalize(english)
         val out = mutableListOf<String>()
         if (value.endsWith("ies") && value.length > 3) out += value.dropLast(3) + "y"
         if (value.endsWith("ses") && value.length > 3) out += value.dropLast(2)

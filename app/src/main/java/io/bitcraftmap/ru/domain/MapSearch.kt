@@ -64,7 +64,7 @@ object MapSearch {
     )
 
     fun search(query: String, index: MapSearchIndex, limit: Int = 24): List<MapSearchHit> {
-        val q = query.trim()
+        val q = NameNormalizer.normalize(query)
         if (q.isEmpty()) return emptyList()
         val hits = mutableListOf<MapSearchHit>()
         val categories = categoriesFor(q)
