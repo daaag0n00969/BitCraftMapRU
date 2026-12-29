@@ -47,7 +47,9 @@ import io.bitcraftmap.ru.AppContainer
 import io.bitcraftmap.ru.R
 import io.bitcraftmap.ru.data.Claim
 import io.bitcraftmap.ru.data.MapFilters
+import io.bitcraftmap.ru.data.MapPoi
 import io.bitcraftmap.ru.data.db.BookmarkEntity
+import io.bitcraftmap.ru.domain.CaveLayer
 import io.bitcraftmap.ru.domain.MapBookmark
 import io.bitcraftmap.ru.domain.MapPlayer
 import io.bitcraftmap.ru.domain.MapSearch
@@ -75,6 +77,8 @@ fun MapScreen(
     var query by remember { mutableStateOf("") }
     var showFilters by remember { mutableStateOf(false) }
     var selectedClaim by remember { mutableStateOf<Claim?>(null) }
+    var selectedCave by remember { mutableStateOf<MapPoi?>(null) }
+    var selectedCluster by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     var bookmarkDraft by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     var bookmarkName by remember { mutableStateOf("") }
     var bookmarkNote by remember { mutableStateOf("") }
@@ -136,6 +140,9 @@ fun MapScreen(
     }
     val region = PrismProjection.regionIdAt(camera.centerX, camera.centerZ)
     val regionLabel = region?.let { Regions.displayName(it) }
+    val visibleCaves = remember(repo.caves, filters.caves, filters.caveTier, filters.selectedRegionId, dataTick) {
+        CaveLayer.filter(repo.caves, filters.caves, filters.caveTier, filters.selectedRegionId)
+    }
 
     Box(Modifier.fillMaxSize()) {
         MapCanvas(
@@ -144,7 +151,7 @@ fun MapScreen(
             layers = MapLayers(
                 claims = repo.claims,
                 empires = repo.empires,
-                caves = repo.caves,
+                caves = visibleCaves,
                 timers = repo.timers,
                 towers = repo.towers,
                 biomes = repo.biomeShapes,
@@ -164,7 +171,13 @@ fun MapScreen(
                     bookmarkDraft = x to z
                     placing = false
                 } else {
-                    selectedClaim = nearestClaim(repo.claims, x, z, camera.zoom)
+                    val markers = CaveLayer.markers(visibleCaves, camera.zoom, cameraViewport(camera))
+                    val caveHit = CaveLayer.nearest(markers, x, z, camera.zoom)
+                    when {
+                        caveHit?.cave != null -> selectedCave = caveHit.cave
+                        caveHit != null && caveHit.count > 1 -> selectedCluster = caveHit.x to caveHit.z
+                        else -> selectedClaim = nearestClaim(repo.claims, x, z, camera.zoom)
+                    }
                 }
             },
         )
@@ -283,6 +296,25 @@ fun MapScreen(
                 FilterSwitch(stringResource(R.string.layer_caves), filters.caves) {
                     scope.launch { container.settings.setFilters(filters.copy(caves = it)) }
                 }
+                Text(stringResource(R.string.cave_tier_filter))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(
+                        selected = filters.caveTier == null,
+                        onClick = { scope.launch { container.settings.setFilters(filters.copy(caveTier = null)) } },
+                        label = { Text(stringResource(R.string.all_tiers)) },
+                    )
+                    (1..10).forEach { tier ->
+                        FilterChip(
+                            selected = filters.caveTier == tier,
+                            onClick = {
+                                scope.launch {
+                                    container.settings.setFilters(filters.copy(caveTier = tier, caves = true))
+                                }
+                            },
+                            label = { Text(stringResource(R.string.tier_named, tier)) },
+                        )
+                    }
+                }
                 FilterSwitch(stringResource(R.string.layer_resources), filters.resources) {
                     scope.launch { container.settings.setFilters(filters.copy(resources = it, timers = it)) }
                 }
@@ -308,6 +340,47 @@ fun MapScreen(
                 TextButton(onClick = { showFilters = false }) { Text(stringResource(R.string.close)) }
             }
         }
+    }
+
+    selectedCave?.let { cave ->
+        val (north, east) = CaveLayer.northEast(cave.x, cave.z)
+        AlertDialog(
+            onDismissRequest = { selectedCave = null },
+            title = { Text(repo.dictionary.translate(cave.name)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    cave.tier?.let { Text(stringResource(R.string.cave_tier, it)) }
+                    cave.size?.let { Text(stringResource(R.string.cave_size, it)) }
+                    Text(stringResource(R.string.cave_coords, north, east))
+                    Text(stringResource(R.string.claim_coords, cave.x.toInt(), cave.z.toInt()))
+                    if (repo.dictionary.translate(cave.name) != cave.name) {
+                        Text(cave.name, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    camera.flyTo(cave.x, cave.z, -0.5)
+                    selectedCave = null
+                }) { Text(stringResource(R.string.on_map)) }
+            },
+            dismissButton = { TextButton(onClick = { selectedCave = null }) { Text(stringResource(R.string.close)) } },
+        )
+    }
+
+    selectedCluster?.let { (x, z) ->
+        AlertDialog(
+            onDismissRequest = { selectedCluster = null },
+            title = { Text(stringResource(R.string.layer_caves)) },
+            text = { Text(stringResource(R.string.cave_cluster, CaveLayer.markers(visibleCaves, camera.zoom, cameraViewport(camera)).find { it.x == x && it.z == z }?.count ?: 0)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    camera.flyTo(x, z, (camera.zoom + 1.2).coerceAtMost(-0.6))
+                    selectedCluster = null
+                }) { Text(stringResource(R.string.on_map)) }
+            },
+            dismissButton = { TextButton(onClick = { selectedCluster = null }) { Text(stringResource(R.string.close)) } },
+        )
     }
 
     selectedClaim?.let { claim ->

@@ -120,6 +120,7 @@ data class MapPoi(
     val kind: PoiKind,
     val tier: Int? = null,
     val extra: String? = null,
+    val size: Int? = null,
 )
 
 enum class PoiKind { CLAIM, CAVE, DUNGEON, TEMPLE, RUIN, EMPIRE_RESOURCE, TREE, TOWER, TIMER, BOOKMARK, MARKET, BANK, WAYSTONE }

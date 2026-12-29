@@ -317,6 +317,7 @@ object JsonParsers {
                 kind = kind,
                 tier = props.int("tier"),
                 extra = props.str("owner") ?: props.str("size")?.let { "размер $it" },
+                size = props.int("size"),
             )
         }
     }

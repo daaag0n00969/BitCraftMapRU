@@ -24,6 +24,7 @@ data class MapFilters(
     val timers: Boolean = false,
     val gameBase: Boolean = false,
     val resourceTier: Int? = null,
+    val caveTier: Int? = null,
     val resourceTag: String? = null,
     val selectedRegionId: Int? = null,
 )
@@ -47,6 +48,7 @@ class SettingsStore(private val context: Context) {
             timers = prefs[TIMERS] ?: false,
             gameBase = prefs[GAME_BASE] ?: false,
             resourceTier = prefs[TIER],
+            caveTier = prefs[CAVE_TIER],
             resourceTag = prefs[TAG],
             selectedRegionId = prefs[REGION],
         )
@@ -74,6 +76,7 @@ class SettingsStore(private val context: Context) {
             prefs[TIMERS] = filters.timers
             prefs[GAME_BASE] = filters.gameBase
             if (filters.resourceTier == null) prefs.remove(TIER) else prefs[TIER] = filters.resourceTier
+            if (filters.caveTier == null) prefs.remove(CAVE_TIER) else prefs[CAVE_TIER] = filters.caveTier
             if (filters.resourceTag == null) prefs.remove(TAG) else prefs[TAG] = filters.resourceTag
             if (filters.selectedRegionId == null) prefs.remove(REGION) else prefs[REGION] = filters.selectedRegionId
         }
@@ -96,6 +99,7 @@ class SettingsStore(private val context: Context) {
         private val TIMERS = booleanPreferencesKey("timers")
         private val GAME_BASE = booleanPreferencesKey("game_base")
         private val TIER = intPreferencesKey("tier")
+        private val CAVE_TIER = intPreferencesKey("cave_tier")
         private val TAG = stringPreferencesKey("tag")
         private val REGION = intPreferencesKey("region")
     }

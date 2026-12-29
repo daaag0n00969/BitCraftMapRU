@@ -279,6 +279,14 @@ class WorldRepository(
             }
         }
         points("caves", "https://prism.brico.app/release/caves.geojson", PoiKind.CAVE) { caves = it }
+        if (caves.isEmpty()) {
+            runCatching {
+                caves = JsonParsers.parseGeoJsonPoints(
+                    BundledAssets.readText(context.assets, BundledAssets.CAVES),
+                    PoiKind.CAVE,
+                )
+            }
+        }
         points("dungeons", "https://prism.brico.app/release/dungeons.geojson", PoiKind.DUNGEON) { dungeons = it }
         points("temples", "https://prism.brico.app/release/temples.geojson", PoiKind.TEMPLE) { temples = it }
         points("npcs", "https://prism.brico.app/release/npcs.geojson", PoiKind.RUIN) { ruins = it }
