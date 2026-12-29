@@ -38,7 +38,7 @@ class MapTapCallbackTest {
     fun tapUsesCavesAddedAfterTheFirstTouch() {
         val app = ApplicationProvider.getApplicationContext<BitCraftApp>()
         val tiles = TileCache(BitCraftHttp(app.cacheDir), app.cacheDir)
-        var caves by mutableStateOf(emptyList<MapPoi>())
+        val caves = mutableStateOf(emptyList<MapPoi>())
         var hit by mutableStateOf("нет")
         val cave = MapPoi("cave-1", "Large Luminite Cave", 19200.0, 19200.0, PoiKind.CAVE, tier = 5, size = 2)
 
@@ -53,7 +53,7 @@ class MapTapCallbackTest {
                     layers = MapLayers(
                         claims = emptyList(),
                         empires = emptyList(),
-                        caves = caves,
+                        caves = caves.value,
                         timers = emptyList(),
                         towers = emptyList(),
                         biomes = emptyList(),
@@ -68,13 +68,16 @@ class MapTapCallbackTest {
                         gameBase = false,
                         selectedRegionId = null,
                     ),
-                    onTapGame = { _, _, offset ->
-                        val target = caves.singleOrNull()
-                        hit = if (target == null) {
-                            "нет"
-                        } else {
-                            val point = camera.gameToScreen(target.x, target.z)
-                            if (hypot(point.x - offset.x, point.y - offset.y) <= 80f) target.id else "мимо"
+                    onTapGame = run {
+                        val visible = caves.value
+                        ;{ _, _, offset ->
+                            val target = visible.singleOrNull()
+                            hit = if (target == null) {
+                                "нет"
+                            } else {
+                                val point = camera.gameToScreen(target.x, target.z)
+                                if (hypot(point.x - offset.x, point.y - offset.y) <= 80f) target.id else "мимо"
+                            }
                         }
                     },
                 )
@@ -87,7 +90,7 @@ class MapTapCallbackTest {
         composeRule.waitForIdle()
         assertEquals("нет", hit)
 
-        caves = listOf(cave)
+        caves.value = listOf(cave)
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("map_canvas").performTouchInput { click(center) }
         composeRule.waitForIdle()

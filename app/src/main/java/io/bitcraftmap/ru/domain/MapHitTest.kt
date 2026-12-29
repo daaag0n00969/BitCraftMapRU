@@ -60,13 +60,32 @@ object MapHitTest {
         io.bitcraftmap.ru.data.PoiKind.WAYSTONE -> "Путевой камень"
     }
 
-    fun tierTextSize(radius: Float): Float = (radius * 0.72f).coerceIn(8f, 12f)
+    fun tierTextSize(radiusPx: Float): Float = radiusPx * 0.68f
 
     fun tierTextIsDark(argb: Long): Boolean {
-        val r = ((argb shr 16) and 0xFF) / 255.0
-        val g = ((argb shr 8) and 0xFF) / 255.0
-        val b = (argb and 0xFF) / 255.0
-        val luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b
-        return luminance > 0.55
+        val background = relativeLuminance(argb)
+        val black = contrastRatio(background, 0.0)
+        val white = contrastRatio(background, 1.0)
+        return black >= white
+    }
+
+    fun tierContrast(argb: Long): Double {
+        val background = relativeLuminance(argb)
+        val foreground = if (tierTextIsDark(argb)) 0.0 else 1.0
+        return contrastRatio(background, foreground)
+    }
+
+    private fun relativeLuminance(argb: Long): Double {
+        fun channel(shift: Int): Double {
+            val value = ((argb shr shift) and 0xFF) / 255.0
+            return if (value <= 0.04045) value / 12.92 else Math.pow((value + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+    }
+
+    private fun contrastRatio(first: Double, second: Double): Double {
+        val lighter = maxOf(first, second)
+        val darker = minOf(first, second)
+        return (lighter + 0.05) / (darker + 0.05)
     }
 }

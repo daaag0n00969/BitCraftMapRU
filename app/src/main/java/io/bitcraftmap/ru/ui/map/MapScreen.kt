@@ -162,16 +162,16 @@ fun MapScreen(
     val visibleCaves = remember(repo.caves, filters.caves, filters.caveTier, filters.selectedRegionId, dataTick) {
         CaveLayer.filter(repo.caves, filters.caves, filters.caveTier, filters.selectedRegionId)
     }
-    val mapPois = remember(repo.temples, repo.dungeons, repo.ruins, repo.claims, filters.selectedRegionId, dataTick) {
+    val mapPois = remember(repo.temples, repo.dungeons, repo.ruins, repo.claims, filters.selectedRegionId, filters.claims, dataTick) {
         val region = filters.selectedRegionId
         fun inRegion(x: Double, z: Double) = region == null || PrismProjection.regionIdAt(x, z) == region
         repo.temples.filter { inRegion(it.x, it.z) } +
             repo.dungeons.filter { inRegion(it.x, it.z) } +
             repo.ruins.filter { inRegion(it.x, it.z) } +
-            repo.claims.filter { it.hasBank && inRegion(it.x.toDouble(), it.z.toDouble()) }.map {
+            repo.claims.filter { !filters.claims && it.hasBank && inRegion(it.x.toDouble(), it.z.toDouble()) }.map {
                 MapPoi(it.entityId, it.name, it.x.toDouble(), it.z.toDouble(), PoiKind.BANK, it.tier)
             } +
-            repo.claims.filter { it.hasMarket && inRegion(it.x.toDouble(), it.z.toDouble()) }.map {
+            repo.claims.filter { !filters.claims && it.hasMarket && inRegion(it.x.toDouble(), it.z.toDouble()) }.map {
                 MapPoi(it.entityId, it.name, it.x.toDouble(), it.z.toDouble(), PoiKind.MARKET, it.tier)
             }
     }
@@ -248,6 +248,7 @@ fun MapScreen(
                         }
                     }
                     mapPois.forEach { poi ->
+                        if (filters.claims && (poi.kind == PoiKind.BANK || poi.kind == PoiKind.MARKET)) return@forEach
                         val p = camera.gameToScreen(poi.x, poi.z)
                         candidates += MapHitCandidate("poi:${poi.kind}:${poi.id}", p.x, p.y)
                     }
@@ -553,6 +554,8 @@ fun MapScreen(
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(claim.name, style = MaterialTheme.typography.titleLarge)
                 Text("Тир поселения: ${MapHitTest.tierLabel(claim.tier)}")
+                if (claim.hasBank) Text("Банк")
+                if (claim.hasMarket) Text("Рынок")
                 Text(stringResource(R.string.claim_region, claim.regionName ?: Regions.displayName(claim.regionId ?: -1)))
                 Text(
                     if (claim.empireName.isNullOrBlank()) stringResource(R.string.claim_no_empire)

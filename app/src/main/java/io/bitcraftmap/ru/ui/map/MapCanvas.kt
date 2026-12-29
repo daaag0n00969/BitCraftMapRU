@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.dp
 import io.bitcraftmap.ru.data.BiomeShape
 import io.bitcraftmap.ru.data.Claim
 import io.bitcraftmap.ru.data.Empire
@@ -230,26 +231,45 @@ fun MapCanvas(
             }
         }
 
+        val markerPad = 24.dp.toPx()
+        layers.pois.forEach { poi ->
+            if (layers.showClaims && (poi.kind == io.bitcraftmap.ru.data.PoiKind.BANK || poi.kind == io.bitcraftmap.ru.data.PoiKind.MARKET)) {
+                return@forEach
+            }
+            val p = camera.gameToScreen(poi.x, poi.z)
+            if (p.x < -markerPad || p.y < -markerPad || p.x > size.width + markerPad || p.y > size.height + markerPad) return@forEach
+            val color = when (poi.kind) {
+                io.bitcraftmap.ru.data.PoiKind.TEMPLE -> Color(0xFFFFF176)
+                io.bitcraftmap.ru.data.PoiKind.DUNGEON -> Color(0xFFCE93D8)
+                io.bitcraftmap.ru.data.PoiKind.RUIN -> Color(0xFFBCAAA4)
+                io.bitcraftmap.ru.data.PoiKind.BANK -> Color(0xFF80CBC4)
+                io.bitcraftmap.ru.data.PoiKind.MARKET -> Color(0xFFFFCC80)
+                else -> Color(0xFF90CAF9)
+            }
+            drawCircle(color, 9.dp.toPx(), p)
+        }
+
         if (layers.showCaves) {
             val viewport = cameraViewport(camera)
             CaveLayer.markers(layers.caves, camera.zoom, viewport).forEach { marker ->
                 val p = camera.gameToScreen(marker.x, marker.z)
-                if (p.x < -24f || p.y < -24f || p.x > size.width + 24f || p.y > size.height + 24f) return@forEach
+                if (p.x < -markerPad || p.y < -markerPad || p.x > size.width + markerPad || p.y > size.height + markerPad) return@forEach
                 val color = Color(CaveLayer.tierColor(marker.tier))
                 if (marker.count > 1) {
-                    val radius = 10f + marker.count.coerceAtMost(40) * 0.25f
+                    val radius = (10f + marker.count.coerceAtMost(40) * 0.25f).dp.toPx()
                     drawCircle(color.copy(alpha = 0.88f), radius, p)
-                    drawCircle(Color.White, radius, p, style = Stroke(1.6f))
+                    drawCircle(Color.White, radius, p, style = Stroke(1.6.dp.toPx()))
+                    clusterPaint.textSize = 11.dp.toPx()
                     drawContext.canvas.nativeCanvas.drawText(
                         marker.count.toString(),
                         p.x,
-                        p.y + 4f,
+                        p.y - (clusterPaint.descent() + clusterPaint.ascent()) / 2f,
                         clusterPaint,
                     )
                 } else {
-                    val radius = io.bitcraftmap.ru.domain.MapHitTest.caveMarkerRadius(marker.cave?.size)
+                    val radius = io.bitcraftmap.ru.domain.MapHitTest.caveMarkerRadius(marker.cave?.size).dp.toPx()
                     drawCircle(color, radius, p)
-                    drawCircle(Color.White, radius, p, style = Stroke(1.6f))
+                    drawCircle(Color.White, radius, p, style = Stroke(1.6.dp.toPx()))
                     drawTierLabel(p, radius, CaveLayer.tierColor(marker.tier), marker.tier, tierPaint)
                 }
             }
@@ -260,12 +280,12 @@ fun MapCanvas(
             layers.resourceLayers.forEachIndexed { index, (_, points) ->
                 ResourcePoints.markers(points, camera.zoom, viewport, index).forEach { marker ->
                     val p = camera.gameToScreen(marker.x, marker.z)
-                    if (p.x < -20f || p.y < -20f || p.x > size.width + 20f || p.y > size.height + 20f) return@forEach
+                    if (p.x < -markerPad || p.y < -markerPad || p.x > size.width + markerPad || p.y > size.height + markerPad) return@forEach
                     val color = Color(ResourcePoints.colorFor(marker.colorIndex))
                     if (marker.count > 1) {
-                        drawCircle(color.copy(alpha = 0.85f), 9f, p)
+                        drawCircle(color.copy(alpha = 0.85f), 9.dp.toPx(), p)
                     } else {
-                        drawCircle(color, 4.2f, p)
+                        drawCircle(color, 4.2.dp.toPx(), p)
                     }
                 }
             }
@@ -274,7 +294,7 @@ fun MapCanvas(
         if (layers.showTimers) {
             layers.timers.forEach { timer ->
                 val p = camera.gameToScreen(timer.x.toDouble(), timer.z.toDouble())
-                drawCircle(Color(0xFFEF8A3A), 5f, p)
+                drawCircle(Color(0xFFEF8A3A), 5.dp.toPx(), p)
             }
         }
 
@@ -289,28 +309,25 @@ fun MapCanvas(
                     claim.tier >= 4 -> Color(0xFF7DCEA0)
                     else -> Color(0xFF5DADE2)
                 }
-                val radius = 12f + claim.tier * 0.4f
+                val radius = (12f + claim.tier * 0.4f).dp.toPx()
                 drawCircle(color, radius, p)
-                drawCircle(Color.White, radius, p, style = Stroke(1.5f))
+                drawCircle(Color.White, radius, p, style = Stroke(1.5.dp.toPx()))
                 drawTierLabel(p, radius, claimMarkerColor(claim.tier), claim.tier, tierPaint)
+                var badgeY = p.y - radius
+                val badgeX = p.x + radius + 5.dp.toPx()
+                if (claim.hasBank) {
+                    drawCircle(Color(0xFF80CBC4), 3.5.dp.toPx(), Offset(badgeX, badgeY))
+                    badgeY += 8.dp.toPx()
+                }
+                if (claim.hasMarket) {
+                    drawCircle(Color(0xFFFFCC80), 3.5.dp.toPx(), Offset(badgeX, badgeY))
+                }
                 if (camera.zoom >= -1.8) {
-                    drawContext.canvas.nativeCanvas.drawText(claim.name, p.x + radius + 4f, p.y + 6f, labelPaint)
+                    labelPaint.textSize = 11.dp.toPx()
+                    val labelX = p.x + radius + if (claim.hasBank || claim.hasMarket) 12.dp.toPx() else 4.dp.toPx()
+                    drawContext.canvas.nativeCanvas.drawText(claim.name, labelX, p.y + 4.dp.toPx(), labelPaint)
                 }
             }
-        }
-
-        layers.pois.forEach { poi ->
-            val p = camera.gameToScreen(poi.x, poi.z)
-            if (p.x < -20f || p.y < -20f || p.x > size.width + 20f || p.y > size.height + 20f) return@forEach
-            val color = when (poi.kind) {
-                io.bitcraftmap.ru.data.PoiKind.TEMPLE -> Color(0xFFFFF176)
-                io.bitcraftmap.ru.data.PoiKind.DUNGEON -> Color(0xFFCE93D8)
-                io.bitcraftmap.ru.data.PoiKind.RUIN -> Color(0xFFBCAAA4)
-                io.bitcraftmap.ru.data.PoiKind.BANK -> Color(0xFF80CBC4)
-                io.bitcraftmap.ru.data.PoiKind.MARKET -> Color(0xFFFFCC80)
-                else -> Color(0xFF90CAF9)
-            }
-            drawCircle(color, 9f, p)
         }
 
         if (layers.showBookmarks) {

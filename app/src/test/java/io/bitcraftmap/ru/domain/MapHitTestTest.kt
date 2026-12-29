@@ -44,8 +44,10 @@ class MapHitTestTest {
         assertThat(MapHitTest.poiKindLabel(io.bitcraftmap.ru.data.PoiKind.TEMPLE)).isEqualTo("Храм")
         assertThat(MapHitTest.poiKindLabel(io.bitcraftmap.ru.data.PoiKind.DUNGEON)).isEqualTo("Подземелье")
         assertThat(MapHitTest.poiKindLabel(io.bitcraftmap.ru.data.PoiKind.BANK)).isEqualTo("Банк")
-        assertThat(MapHitTest.tierTextIsDark(0xFFFFD54F)).isTrue()
-        assertThat(MapHitTest.tierTextIsDark(0xFF7986CB)).isFalse()
+        listOf(0xFF7986CB, 0xFFBA68C8, 0xFFE57373, 0xFFF06292, 0xFFFFD54F).forEach { color ->
+            assertThat(MapHitTest.tierTextIsDark(color)).isTrue()
+            assertThat(MapHitTest.tierContrast(color)).isAtLeast(4.5)
+        }
         assertThat(MapHitTest.tierTextSize(11f)).isLessThan(11f)
     }
 }
