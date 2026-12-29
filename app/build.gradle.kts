@@ -10,8 +10,8 @@ plugins {
 
 val releaseCertSha256 = file("release-cert.sha256").readText().trim().lowercase()
 
-val resolvedVersionCode = (findProperty("versionCode") as String?)?.toIntOrNull() ?: 103
-val resolvedVersionName = (findProperty("versionName") as String?) ?: "0.1.3"
+val resolvedVersionCode = (findProperty("versionCode") as String?)?.toIntOrNull() ?: 104
+val resolvedVersionName = (findProperty("versionName") as String?) ?: "0.1.4"
 
 android {
     namespace = "io.bitcraftmap.ru"

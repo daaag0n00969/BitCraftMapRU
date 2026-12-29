@@ -49,6 +49,7 @@ data class InventoryStack(
     val tier: Int,
     val tag: String?,
     val buildings: List<String>,
+    val iconAssetName: String? = null,
 )
 
 data class InventoryBuilding(
@@ -91,6 +92,8 @@ data class ItemEntry(
     val tier: Int,
     val tag: String?,
     val description: String?,
+    val iconAssetName: String? = null,
+    val rarity: String? = null,
 )
 
 data class RecipeEntry(
@@ -120,6 +123,7 @@ data class MapPoi(
     val kind: PoiKind,
     val tier: Int? = null,
     val extra: String? = null,
+    val size: Int? = null,
 )
 
 enum class PoiKind { CLAIM, CAVE, DUNGEON, TEMPLE, RUIN, EMPIRE_RESOURCE, TREE, TOWER, TIMER, BOOKMARK, MARKET, BANK, WAYSTONE }
@@ -189,6 +193,73 @@ data class TowerTerritory(
     val z: Double,
     val fillColor: String?,
     val outline: List<Pair<Double, Double>> = emptyList(),
+)
+
+data class ResourcePoint(
+    val resourceId: Int,
+    val x: Double,
+    val z: Double,
+)
+
+data class ClaimBuilding(
+    val entityId: String,
+    val name: String,
+    val typeName: String?,
+    val iconAssetName: String?,
+    val craftingSlots: Int,
+)
+
+data class ClaimResearchTech(
+    val id: String,
+    val name: String,
+    val tier: Int,
+    val techType: String?,
+    val researched: Boolean,
+    val supplies: String?,
+    val items: List<Pair<String, Int>>,
+)
+
+data class ClaimResearch(
+    val path: String?,
+    val technologies: List<ClaimResearchTech>,
+)
+
+data class PublicCraft(
+    val entityId: String,
+    val buildingEntityId: String,
+    val buildingName: String,
+    val ownerUsername: String?,
+    val recipeId: Int,
+    val progress: Long,
+    val totalActionsRequired: Long,
+    val craftCount: Int,
+    val itemId: Int?,
+    val claimEntityId: String?,
+    val isPublic: Boolean,
+)
+
+data class ConstructionProject(
+    val name: String,
+    val progress: String?,
+)
+
+data class ClaimConstruction(
+    val projects: List<ConstructionProject>,
+    val items: List<Pair<String, Int>>,
+)
+
+data class MarketListing(
+    val itemName: String,
+    val quantity: String,
+    val price: String,
+    val side: String,
+    val claimName: String?,
+)
+
+data class PlayerEquipmentSlot(
+    val slot: String,
+    val itemName: String?,
+    val tier: Int?,
 )
 
 data class SourceStatus(

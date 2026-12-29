@@ -20,7 +20,12 @@
     <string name="layer_claims">Клеймы и города</string>
     <string name="layer_empires">Империи и территории</string>
     <string name="layer_resources">Ресурсы по категориям и тирам</string>
-    <string name="layer_caves">Пещеры</string>
+    <string name="layer_caves">Шахты</string>
+    <string name="cave_tier_filter">Тир шахт</string>
+    <string name="cave_tier">Тир %1$d</string>
+    <string name="cave_size">Размер: %1$d</string>
+    <string name="cave_coords">N %1$d · E %2$d</string>
+    <string name="cave_cluster">Шахт в группе: %1$d</string>
     <string name="layer_roads">Дороги</string>
     <string name="layer_bookmarks">Мои метки</string>
     <string name="layer_timers">Таймеры роста ресурсов</string>

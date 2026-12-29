@@ -98,11 +98,13 @@ object JsonParsers {
     fun parseInventories(raw: String): ClaimInventories {
         val root = json.parseToJsonElement(raw).jsonObject
         val itemMeta = mutableMapOf<Pair<Int, String>, Triple<String, Int, String?>>()
+        val iconMeta = mutableMapOf<Pair<Int, String>, String?>()
         fun ingest(arrName: String, type: String) {
             root[arrName]?.jsonArray?.forEach { el ->
                 val o = el.jsonObject
                 val id = o.int("id") ?: return@forEach
                 itemMeta[id to type] = Triple(o.str("name") ?: id.toString(), o.int("tier") ?: 0, o.str("tag"))
+                iconMeta[id to type] = o.str("iconAssetName")
             }
         }
         ingest("items", "item")
@@ -124,6 +126,7 @@ object JsonParsers {
                     tier = meta?.second ?: 0,
                     tag = meta?.third,
                     buildings = emptyList(),
+                    iconAssetName = iconMeta[itemId to type],
                 )
             }
             InventoryBuilding(
@@ -145,6 +148,7 @@ object JsonParsers {
                     prev.copy(
                         quantity = prev.quantity + stack.quantity,
                         buildings = (prev.buildings + label).distinct(),
+                        iconAssetName = prev.iconAssetName ?: stack.iconAssetName,
                     )
                 }
             }
@@ -214,6 +218,8 @@ object JsonParsers {
                 tier = o.int("tier") ?: 0,
                 tag = o.str("tag"),
                 description = o.str("description"),
+                iconAssetName = o.str("iconAssetName"),
+                rarity = o.str("rarityStr"),
             )
         }.orEmpty()
     }
@@ -317,6 +323,7 @@ object JsonParsers {
                 kind = kind,
                 tier = props.int("tier"),
                 extra = props.str("owner") ?: props.str("size")?.let { "размер $it" },
+                size = props.int("size"),
             )
         }
     }
@@ -544,6 +551,126 @@ object JsonParsers {
             val z = a.getOrNull(1)?.jsonPrimitive?.doubleOrNull ?: return@mapNotNull null
             x to z
         }
+    }
+
+    fun parseResourceLocations(raw: String, resourceId: Int): List<ResourcePoint> {
+        val root = json.parseToJsonElement(raw).jsonObject
+        return root["locations"]?.jsonArray?.mapNotNull { el ->
+            val loc = el.jsonObject["location"]?.jsonObject ?: el.jsonObject
+            val x = loc.int("x") ?: return@mapNotNull null
+            val z = loc.int("z") ?: return@mapNotNull null
+            ResourcePoint(resourceId, x.toDouble(), z.toDouble())
+        }.orEmpty()
+    }
+
+    fun parseClaimBuildings(raw: String): List<ClaimBuilding> {
+        val root = json.parseToJsonElement(raw)
+        val arr = when (root) {
+            is JsonArray -> root
+            is JsonObject -> root["buildings"]?.jsonArray ?: JsonArray(emptyList())
+            else -> JsonArray(emptyList())
+        }
+        return arr.mapNotNull { el ->
+            val o = el.jsonObject
+            val functions = o["functions"]?.jsonArray?.firstOrNull()?.jsonObject
+            ClaimBuilding(
+                entityId = o.str("entityId") ?: return@mapNotNull null,
+                name = o.str("buildingName") ?: return@mapNotNull null,
+                typeName = o.str("buildingTypeName"),
+                iconAssetName = o.str("iconAssetName"),
+                craftingSlots = functions?.int("crafting_slots") ?: 0,
+            )
+        }
+    }
+
+    fun parseClaimResearch(raw: String): ClaimResearch {
+        val root = json.parseToJsonElement(raw).jsonObject
+        val techs = root["technologies"]?.jsonArray?.mapNotNull { el ->
+            val o = el.jsonObject
+            val items = o["items"]?.jsonArray?.mapNotNull { itemEl ->
+                val item = itemEl.jsonObject
+                val name = item.str("name") ?: item.int("id")?.toString() ?: return@mapNotNull null
+                name to (item.int("quantity") ?: item.int("qty") ?: 1)
+            }.orEmpty()
+            ClaimResearchTech(
+                id = o.str("id") ?: return@mapNotNull null,
+                name = o.str("name") ?: return@mapNotNull null,
+                tier = o.int("tier") ?: 0,
+                techType = o.str("techType"),
+                researched = o.bool("isResearched") ?: (o.str("status") == "researched"),
+                supplies = o.str("suppliesCost") ?: o.str("supplies"),
+                items = items,
+            )
+        }.orEmpty()
+        return ClaimResearch(root.str("path"), techs)
+    }
+
+    fun parsePublicCrafts(raw: String, claimEntityId: String? = null): List<PublicCraft> {
+        val root = json.parseToJsonElement(raw).jsonObject
+        return root["craftResults"]?.jsonArray?.mapNotNull { el ->
+            val o = el.jsonObject
+            val claimId = o.str("claimEntityId")
+            if (claimEntityId != null && claimId != claimEntityId) return@mapNotNull null
+            val crafted = o["craftedItem"]?.jsonArray?.firstOrNull()?.jsonObject
+            PublicCraft(
+                entityId = o.str("entityId") ?: return@mapNotNull null,
+                buildingEntityId = o.str("buildingEntityId").orEmpty(),
+                buildingName = o.str("buildingName") ?: "Станок",
+                ownerUsername = o.str("ownerUsername"),
+                recipeId = o.int("recipeId") ?: 0,
+                progress = o.long("progress") ?: 0L,
+                totalActionsRequired = o.long("totalActionsRequired") ?: 0L,
+                craftCount = o.int("craftCount") ?: 0,
+                itemId = crafted?.int("item_id"),
+                claimEntityId = claimId,
+                isPublic = o.bool("isPublic") ?: true,
+            )
+        }.orEmpty()
+    }
+
+    fun parseConstruction(raw: String): ClaimConstruction {
+        val root = json.parseToJsonElement(raw).jsonObject
+        val projects = root["projects"]?.jsonArray?.mapNotNull { el ->
+            val o = el.jsonObject
+            ConstructionProject(
+                name = o.str("buildingName") ?: o.str("name") ?: "Стройка",
+                progress = o.str("progress") ?: o.int("progress")?.toString(),
+            )
+        }.orEmpty()
+        fun bag(name: String) = root[name]?.jsonArray?.mapNotNull { el ->
+            val o = el.jsonObject
+            val label = o.str("name") ?: o.int("id")?.toString() ?: return@mapNotNull null
+            label to (o.int("quantity") ?: 0)
+        }.orEmpty()
+        return ClaimConstruction(projects, bag("items") + bag("cargos"))
+    }
+
+    fun parseMarketListings(raw: String, side: String): List<MarketListing> {
+        val root = json.parseToJsonElement(raw).jsonObject
+        val claimName = root["claim"]?.jsonObject?.str("name")
+        return root["listings"]?.jsonArray?.mapNotNull { el ->
+            val o = el.jsonObject
+            MarketListing(
+                itemName = o.str("itemName") ?: o.str("name") ?: return@mapNotNull null,
+                quantity = o.str("quantity") ?: o.int("quantity")?.toString() ?: "0",
+                price = o.str("price") ?: o.str("priceThreshold") ?: "0",
+                side = o.str("side") ?: side,
+                claimName = o.str("claimName") ?: claimName,
+            )
+        }.orEmpty()
+    }
+
+    fun parsePlayerEquipment(raw: String): List<PlayerEquipmentSlot> {
+        val root = json.parseToJsonElement(raw).jsonObject
+        return root["equipment"]?.jsonArray?.map { el ->
+            val o = el.jsonObject
+            val item = o["item"]?.jsonObject
+            PlayerEquipmentSlot(
+                slot = o.str("primary") ?: "slot",
+                itemName = item?.str("name"),
+                tier = item?.int("tier"),
+            )
+        }.orEmpty()
     }
 
     private fun JsonObject.str(key: String): String? {

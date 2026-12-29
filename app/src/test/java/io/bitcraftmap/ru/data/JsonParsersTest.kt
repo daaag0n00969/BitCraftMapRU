@@ -136,6 +136,10 @@ class JsonParsersTest {
             PoiKind.CAVE,
         )
         assertThat(caves.single().name).isEqualTo("Large Luminite Cave")
+        assertThat(caves.single().tier).isEqualTo(5)
+        assertThat(caves.single().size).isEqualTo(2)
+        assertThat(caves.single().x).isEqualTo(13460.0)
+        assertThat(caves.single().z).isEqualTo(15600.0)
         val (shapes, resources) = JsonParsers.parseWorldMap(
             """{"width":2400,"height":2400,"shapes":[{"biome":"Calm Forest","cell":[0,0],"points":[[534,34],[10,10],[20,20]]}],"resources":[["Briny Guppi",1,"Bait Fish",["Calm Forest","Meadows"]]]}""",
         )

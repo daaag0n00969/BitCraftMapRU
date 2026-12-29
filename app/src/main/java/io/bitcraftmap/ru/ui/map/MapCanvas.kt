@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import io.bitcraftmap.ru.data.BiomeShape
@@ -25,12 +26,16 @@ import io.bitcraftmap.ru.data.Claim
 import io.bitcraftmap.ru.data.Empire
 import io.bitcraftmap.ru.data.GrowthTimer
 import io.bitcraftmap.ru.data.MapPoi
+import io.bitcraftmap.ru.data.ResourcePoint
 import io.bitcraftmap.ru.data.TileCache
 import io.bitcraftmap.ru.data.TowerTerritory
 import io.bitcraftmap.ru.data.db.BookmarkEntity
 import io.bitcraftmap.ru.domain.Biomes
+import io.bitcraftmap.ru.domain.CaveLayer
+import io.bitcraftmap.ru.domain.MapViewport
 import io.bitcraftmap.ru.domain.PrismProjection
 import io.bitcraftmap.ru.domain.Regions
+import io.bitcraftmap.ru.domain.ResourcePoints
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -44,6 +49,7 @@ data class MapLayers(
     val towers: List<TowerTerritory>,
     val biomes: List<BiomeShape>,
     val bookmarks: List<BookmarkEntity>,
+    val resourceLayers: List<Pair<Int, List<ResourcePoint>>> = emptyList(),
     val showBiomes: Boolean,
     val showClaims: Boolean,
     val showEmpires: Boolean,
@@ -64,6 +70,14 @@ fun MapCanvas(
     modifier: Modifier = Modifier,
 ) {
     val bitmaps = remember { mutableStateMapOf<String, Bitmap>() }
+    val clusterPaint = remember {
+        android.graphics.Paint().apply {
+            color = android.graphics.Color.WHITE
+            textAlign = android.graphics.Paint.Align.CENTER
+            textSize = 22f
+            isFakeBoldText = true
+        }
+    }
     val scope = rememberCoroutineScope()
     val native = PrismProjection.nativeZoom(camera.zoom)
     val base = if (layers.gameBase) PrismProjection.GAME_TILES else PrismProjection.TERRAIN_TILES
@@ -195,9 +209,41 @@ fun MapCanvas(
         }
 
         if (layers.showCaves) {
-            layers.caves.forEach { cave ->
-                val p = camera.gameToScreen(cave.x, cave.z)
-                drawCircle(Color(0xFF8E6BBE), 4.5f, p)
+            val viewport = cameraViewport(camera)
+            CaveLayer.markers(layers.caves, camera.zoom, viewport).forEach { marker ->
+                val p = camera.gameToScreen(marker.x, marker.z)
+                if (p.x < -24f || p.y < -24f || p.x > size.width + 24f || p.y > size.height + 24f) return@forEach
+                val color = Color(CaveLayer.tierColor(marker.tier))
+                if (marker.count > 1) {
+                    val radius = 10f + marker.count.coerceAtMost(40) * 0.25f
+                    drawCircle(color.copy(alpha = 0.88f), radius, p)
+                    drawCircle(Color.White, radius, p, style = Stroke(1.6f))
+                    drawContext.canvas.nativeCanvas.drawText(
+                        marker.count.toString(),
+                        p.x,
+                        p.y + 4f,
+                        clusterPaint,
+                    )
+                } else {
+                    drawCircle(color, 6.5f, p)
+                    drawCircle(Color(0xEEFFFFFF), 6.5f, p, style = Stroke(1.4f))
+                }
+            }
+        }
+
+        if (layers.resourceLayers.isNotEmpty()) {
+            val viewport = cameraViewport(camera)
+            layers.resourceLayers.forEachIndexed { index, (_, points) ->
+                ResourcePoints.markers(points, camera.zoom, viewport, index).forEach { marker ->
+                    val p = camera.gameToScreen(marker.x, marker.z)
+                    if (p.x < -20f || p.y < -20f || p.x > size.width + 20f || p.y > size.height + 20f) return@forEach
+                    val color = Color(ResourcePoints.colorFor(marker.colorIndex))
+                    if (marker.count > 1) {
+                        drawCircle(color.copy(alpha = 0.85f), 9f, p)
+                    } else {
+                        drawCircle(color, 4.2f, p)
+                    }
+                }
             }
         }
 
@@ -230,6 +276,21 @@ fun MapCanvas(
             }
         }
     }
+}
+
+internal fun cameraViewport(camera: MapCamera): MapViewport {
+    val corners = listOf(
+        camera.screenToGame(Offset(0f, 0f)),
+        camera.screenToGame(Offset(camera.viewWidth, 0f)),
+        camera.screenToGame(Offset(0f, camera.viewHeight)),
+        camera.screenToGame(Offset(camera.viewWidth, camera.viewHeight)),
+    )
+    return MapViewport(
+        minX = corners.minOf { it.first },
+        maxX = corners.maxOf { it.first },
+        minZ = corners.minOf { it.second },
+        maxZ = corners.maxOf { it.second },
+    )
 }
 
 private fun visibleTiles(camera: MapCamera, native: Int): List<PrismProjection.TileId> {
