@@ -209,6 +209,12 @@ data class ClaimBuilding(
     val craftingSlots: Int,
 )
 
+data class ResearchNeed(
+    val key: String?,
+    val name: String,
+    val quantity: Int,
+)
+
 data class ClaimResearchTech(
     val id: String,
     val name: String,
@@ -217,6 +223,9 @@ data class ClaimResearchTech(
     val researched: Boolean,
     val supplies: String?,
     val items: List<Pair<String, Int>>,
+    val requirements: List<String> = emptyList(),
+    val suppliesCost: Int = 0,
+    val needs: List<ResearchNeed> = emptyList(),
 )
 
 data class ClaimResearch(

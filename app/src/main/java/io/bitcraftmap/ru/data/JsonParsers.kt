@@ -298,6 +298,16 @@ object JsonParsers {
         return names to recipes
     }
 
+    fun parseItemProfessions(raw: String): Map<String, String> {
+        val root = json.parseToJsonElement(raw).jsonObject
+        val professions = mutableMapOf<String, String>()
+        root["items"]?.jsonObject?.forEach { (key, value) ->
+            val profession = value.jsonObject.str("profession") ?: return@forEach
+            if (profession.isNotBlank()) professions[key] = profession
+        }
+        return professions
+    }
+
     fun parseGeoJsonPoints(raw: String, kind: PoiKind): List<MapPoi> {
         val root = json.parseToJsonElement(raw)
         val features = when (root) {
@@ -587,22 +597,59 @@ object JsonParsers {
         val root = json.parseToJsonElement(raw).jsonObject
         val techs = root["technologies"]?.jsonArray?.mapNotNull { el ->
             val o = el.jsonObject
-            val items = o["items"]?.jsonArray?.mapNotNull { itemEl ->
-                val item = itemEl.jsonObject
-                val name = item.str("name") ?: item.int("id")?.toString() ?: return@mapNotNull null
-                name to (item.int("quantity") ?: item.int("qty") ?: 1)
-            }.orEmpty()
+            val needs = parseResearchNeeds(o)
+            val suppliesCost = o.int("suppliesCost") ?: o.int("supplies") ?: 0
             ClaimResearchTech(
                 id = o.str("id") ?: return@mapNotNull null,
                 name = o.str("name") ?: return@mapNotNull null,
                 tier = o.int("tier") ?: 0,
                 techType = o.str("techType"),
                 researched = o.bool("isResearched") ?: (o.str("status") == "researched"),
-                supplies = o.str("suppliesCost") ?: o.str("supplies"),
-                items = items,
+                supplies = suppliesCost.toString(),
+                items = needs.map { it.name to it.quantity },
+                requirements = o["requirements"]?.jsonArray?.mapNotNull { req ->
+                    val primitive = req as? JsonPrimitive ?: return@mapNotNull null
+                    primitive.intOrNull?.toString() ?: primitive.contentOrNull
+                }.orEmpty(),
+                suppliesCost = suppliesCost,
+                needs = needs,
             )
         }.orEmpty()
         return ClaimResearch(root.str("path"), techs)
+    }
+
+    private fun parseResearchNeeds(tech: JsonObject): List<ResearchNeed> {
+        val named = tech["items"]?.jsonArray?.mapNotNull { itemEl ->
+            val item = itemEl.jsonObject
+            val itemId = item.int("itemId") ?: item.int("id") ?: item.int("item_id") ?: return@mapNotNull null
+            itemId to (item.str("name") ?: return@mapNotNull null)
+        }?.toMap().orEmpty()
+        val input = tech["input"]?.jsonArray
+        if (input != null && input.isNotEmpty()) {
+            return input.mapNotNull { el ->
+                val item = el.jsonObject
+                val itemId = item.int("item_id") ?: item.int("itemId") ?: return@mapNotNull null
+                val type = item.str("item_type") ?: item.str("itemType") ?: "item"
+                val prefix = if (type.equals("cargo", true) || type == "1") "cargo" else "item"
+                ResearchNeed(
+                    key = "$prefix:$itemId",
+                    name = item.str("name") ?: named[itemId] ?: itemId.toString(),
+                    quantity = item.int("quantity") ?: item.int("qty") ?: 1,
+                )
+            }
+        }
+        return tech["items"]?.jsonArray?.mapNotNull { itemEl ->
+            val item = itemEl.jsonObject
+            val itemId = item.int("itemId") ?: item.int("id") ?: item.int("item_id")
+            val name = item.str("name") ?: itemId?.toString() ?: return@mapNotNull null
+            val type = item.str("item_type") ?: item.str("itemType") ?: "item"
+            val prefix = if (type.equals("cargo", true) || type == "1") "cargo" else "item"
+            ResearchNeed(
+                key = itemId?.let { "$prefix:$it" },
+                name = name,
+                quantity = item.int("quantity") ?: item.int("qty") ?: 1,
+            )
+        }.orEmpty()
     }
 
     fun parsePublicCrafts(raw: String, claimEntityId: String? = null): List<PublicCraft> {

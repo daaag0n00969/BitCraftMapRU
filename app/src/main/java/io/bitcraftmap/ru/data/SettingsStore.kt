@@ -36,6 +36,10 @@ class SettingsStore(private val context: Context) {
 
     val favoriteClaimId: Flow<String?> = context.dataStore.data.map { prefs -> prefs[FAVORITE_CLAIM] }
 
+    fun developmentGoal(claimId: String): Flow<Int?> = context.dataStore.data.map { prefs ->
+        prefs[intPreferencesKey("dev_goal_$claimId")]
+    }
+
     val trackedResourceIds: Flow<List<Int>> = context.dataStore.data.map { prefs ->
         prefs[TRACKED_RESOURCES].orEmpty().split(',').mapNotNull { it.toIntOrNull() }
     }
@@ -71,6 +75,12 @@ class SettingsStore(private val context: Context) {
     suspend fun setFavoriteClaim(id: String?) {
         context.dataStore.edit { prefs ->
             if (id.isNullOrBlank()) prefs.remove(FAVORITE_CLAIM) else prefs[FAVORITE_CLAIM] = id
+        }
+    }
+
+    suspend fun setDevelopmentGoal(claimId: String, tier: Int) {
+        context.dataStore.edit { prefs ->
+            prefs[intPreferencesKey("dev_goal_$claimId")] = tier
         }
     }
 

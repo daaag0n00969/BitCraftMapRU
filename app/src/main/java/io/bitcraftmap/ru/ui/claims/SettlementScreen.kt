@@ -11,9 +11,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -47,6 +53,7 @@ import io.bitcraftmap.ru.data.PublicCraft
 import io.bitcraftmap.ru.domain.CraftCalculator
 import io.bitcraftmap.ru.domain.Regions
 import io.bitcraftmap.ru.domain.SearchQuery
+import io.bitcraftmap.ru.domain.SettlementDevelopment
 import io.bitcraftmap.ru.domain.SkillsRu
 import io.bitcraftmap.ru.ui.map.MapFocus
 import kotlinx.coroutines.launch
@@ -68,6 +75,7 @@ fun SettlementScreen(
     val repo = container.repository
     val scope = rememberCoroutineScope()
     val favoriteId by container.settings.favoriteClaimId.collectAsStateWithLifecycle(null)
+    val savedGoal by container.settings.developmentGoal(claimId).collectAsStateWithLifecycle(null)
     var section by remember { mutableIntStateOf(0) }
     var overview by remember { mutableStateOf<ClaimOverview?>(null) }
     var citizens by remember { mutableStateOf<List<Citizen>>(emptyList()) }
@@ -139,18 +147,33 @@ fun SettlementScreen(
                 "Данные из Bitjita · Обновлено ${updatedAt?.let { formatTime(it) } ?: "—"}",
                 style = MaterialTheme.typography.bodySmall,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { scope.launch { refresh(force = true) } }) { Text("Обновить") }
-                TextButton(onClick = onBack) { Text("Выбрать поселение") }
-                TextButton(onClick = {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = { scope.launch { refresh(force = true) } }) {
+                    Icon(Icons.Default.Refresh, contentDescription = "Обновить")
+                }
+                TextButton(onClick = onBack) { Text("Выбрать", maxLines = 1) }
+                IconButton(onClick = {
                     scope.launch { container.settings.setFavoriteClaim(if (favoriteId == claimId) null else claimId) }
                 }) {
-                    Text(if (favoriteId == claimId) stringResource(R.string.settlement_unpin) else stringResource(R.string.settlement_pin))
+                    Icon(
+                        if (favoriteId == claimId) Icons.Default.Star else Icons.Default.StarBorder,
+                        contentDescription = if (favoriteId == claimId) {
+                            stringResource(R.string.settlement_unpin)
+                        } else {
+                            stringResource(R.string.settlement_pin)
+                        },
+                    )
                 }
             }
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 8.dp)) {
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            ) {
                 items(SECTIONS.size) { index ->
-                    FilterChip(section == index, { section = index }, { Text(SECTIONS[index]) })
+                    FilterChip(section == index, { section = index }, { Text(SECTIONS[index], maxLines = 1) })
                 }
             }
             error?.let { Text(stringResource(R.string.claims_offline), color = MaterialTheme.colorScheme.error) }
@@ -221,7 +244,19 @@ fun SettlementScreen(
                     }
                 }
             }
-            3 -> item { DevelopmentBlock(research, inventories, repo.dictionary) }
+            3 -> item {
+                DevelopmentBlock(
+                    claimTier = claim?.tier,
+                    research = research,
+                    inventories = inventories,
+                    savedGoal = savedGoal,
+                    recipes = repo.recipes,
+                    names = repo.recipeItemNames,
+                    professions = repo.recipeItemProfessions,
+                    dictionary = repo.dictionary,
+                    onGoal = { tier -> scope.launch { container.settings.setDevelopmentGoal(claimId, tier) } },
+                )
+            }
             4 -> {
                 item {
                     OutlinedTextField(artifactQuery, { artifactQuery = it }, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Поиск артефакта") }, singleLine = true)
@@ -377,30 +412,89 @@ private fun StockTile(stack: InventoryStack, ruName: String, onClick: () -> Unit
 
 @Composable
 private fun DevelopmentBlock(
+    claimTier: Int?,
     research: ClaimResearch?,
     inventories: ClaimInventories?,
+    savedGoal: Int?,
+    recipes: List<io.bitcraftmap.ru.data.RecipeEntry>,
+    names: Map<String, String>,
+    professions: Map<String, String>,
     dictionary: io.bitcraftmap.ru.domain.RuDictionary,
+    onGoal: (Int) -> Unit,
 ) {
-    val techs = research?.technologies.orEmpty()
-    val next = techs.filter { !it.researched && it.techType == "tier_upgrade" }.minByOrNull { it.tier }
-        ?: techs.filter { !it.researched }.minByOrNull { it.tier }
-    val pending = techs.filter { !it.researched }
-    val needed = pending.flatMap { it.items }.groupBy({ it.first }, { it.second }).mapValues { it.value.sum() }
-    val stock = inventories?.summary.orEmpty().associate { it.name to it.quantity }
-    val covered = needed.count { (name, qty) -> (stock[name] ?: 0) >= qty }
-    val ready = needed.count { (name, qty) -> (stock[name] ?: 0) >= qty }
+    var showAll by remember { mutableStateOf(false) }
+    val plan = remember(claimTier, research, inventories, savedGoal, recipes, names, professions) {
+        SettlementDevelopment.plan(
+            claimTier = claimTier,
+            research = research,
+            savedTier = savedGoal,
+            inventories = inventories,
+            recipes = recipes,
+            names = names,
+            professions = professions,
+            translate = dictionary::translate,
+        )
+    }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Цель: ${next?.name ?: "нет открытой цели"} (тир ${next?.tier ?: "—"})", style = MaterialTheme.typography.titleMedium)
-        Text("Неизученные технологии: ${pending.size}")
-        Text("Обеспеченность материалами: ${if (needed.isEmpty()) 100 else covered * 100 / needed.size}%")
-        Text("Готовые позиции: $ready/${needed.size}")
-        Text("Нужно добыть: ${needed.count { (name, qty) -> (stock[name] ?: 0) < qty }} видов")
-        Text("Снабжение на технологии: ${next?.supplies ?: "—"}")
-        pending.take(12).forEach { tech ->
-            Text("${dictionary.translate(tech.name)} · тир ${tech.tier} · ${tech.techType ?: ""}", style = MaterialTheme.typography.bodySmall)
+        Text("Сейчас: тир ${plan.currentTier}", style = MaterialTheme.typography.bodyMedium)
+        Text("Цель развития", style = MaterialTheme.typography.titleMedium)
+        if (plan.selectableTiers.isEmpty()) {
+            Text("Поселение уже на максимальной ступени")
+        } else {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                items(plan.selectableTiers) { tier ->
+                    val tech = SettlementDevelopment.goalTech(research, tier)
+                    FilterChip(
+                        selected = plan.targetTier == tier,
+                        onClick = { onGoal(tier) },
+                        label = { Text(SettlementDevelopment.goalTitle(tech, dictionary::translate), maxLines = 1) },
+                    )
+                }
+            }
+        }
+        Text("Цель: ${plan.goalTitle}", style = MaterialTheme.typography.titleMedium)
+        Text("Неизученные технологии в цепочке: ${plan.chain.size}")
+        Text(
+            "Обеспеченность материалами: ${
+                plan.coveragePercent?.let { String.format(Locale("ru"), "%.1f%%", it) } ?: "—"
+            }",
+        )
+        Text("Готовые позиции: ${plan.ready}/${plan.readyTotal}")
+        Text("Нужно добыть: ${plan.gather.size} видов")
+        Text("Снабжение: ${formatCount(plan.supplies)}")
+        if (plan.needs.isNotEmpty()) {
+            Text("Стоимость", style = MaterialTheme.typography.titleMedium)
+            plan.needs.forEach { need ->
+                Text("${dictionary.translate(need.name)} × ${formatCount(need.quantity)}")
+            }
+        }
+        if (plan.gather.isNotEmpty()) {
+            Text("Сырьё по цепочке", style = MaterialTheme.typography.titleMedium)
+            plan.gather.take(12).forEach { material ->
+                Text("${dictionary.translate(material.name)} × ${formatCount(material.quantity)}", style = MaterialTheme.typography.bodySmall)
+            }
+            if (plan.gather.size > 12) Text("и ещё ${plan.gather.size - 12}", style = MaterialTheme.typography.bodySmall)
+        }
+        Text("Технологии для цели", style = MaterialTheme.typography.titleMedium)
+        if (plan.chain.isEmpty()) Text("Для этой цели всё уже изучено")
+        plan.chain.forEach { tech ->
+            Text(dictionary.translate(tech.name), style = MaterialTheme.typography.bodySmall)
+        }
+        Text(
+            if (showAll) "Скрыть все технологии" else "Все технологии",
+            modifier = Modifier.clickable { showAll = !showAll }.padding(top = 8.dp),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        if (showAll) {
+            research?.technologies.orEmpty().sortedWith(compareBy({ it.tier }, { it.name })).forEach { tech ->
+                val mark = if (tech.researched) "изучено" else "не изучено"
+                Text("${dictionary.translate(tech.name)} · $mark", style = MaterialTheme.typography.bodySmall)
+            }
         }
     }
 }
+
+private fun formatCount(value: Int): String = "%,d".format(Locale.US, value).replace(',', ' ')
 
 @Composable
 private fun CraftCalculatorBlock(

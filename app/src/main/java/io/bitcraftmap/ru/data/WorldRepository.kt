@@ -33,6 +33,8 @@ class WorldRepository(
         private set
     @Volatile var recipeItemNames: Map<String, String> = emptyMap()
         private set
+    @Volatile var recipeItemProfessions: Map<String, String> = emptyMap()
+        private set
     @Volatile var creatures: List<CreatureEntry> = emptyList()
         private set
     @Volatile var claims: List<Claim> = emptyList()
@@ -80,6 +82,7 @@ class WorldRepository(
             val craft = JsonParsers.parseCraftingCatalog(catalog)
             recipeItemNames = craft.first
             recipes = craft.second
+            recipeItemProfessions = JsonParsers.parseItemProfessions(catalog)
         }
         runCatching {
             val bundledClaims = JsonParsers.parseClaimsGeoJson(
