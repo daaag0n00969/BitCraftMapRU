@@ -50,6 +50,7 @@ data class MapLayers(
     val biomes: List<BiomeShape>,
     val bookmarks: List<BookmarkEntity>,
     val resourceLayers: List<Pair<Int, List<ResourcePoint>>> = emptyList(),
+    val pois: List<MapPoi> = emptyList(),
     val showBiomes: Boolean,
     val showClaims: Boolean,
     val showEmpires: Boolean,
@@ -66,7 +67,7 @@ fun MapCanvas(
     camera: MapCamera,
     tiles: TileCache,
     layers: MapLayers,
-    onTapGame: (Double, Double) -> Unit,
+    onTapGame: (Double, Double, Offset) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val bitmaps = remember { mutableStateMapOf<String, Bitmap>() }
@@ -74,6 +75,22 @@ fun MapCanvas(
         android.graphics.Paint().apply {
             color = android.graphics.Color.WHITE
             textAlign = android.graphics.Paint.Align.CENTER
+            textSize = 22f
+            isFakeBoldText = true
+        }
+    }
+    val tierPaint = remember {
+        android.graphics.Paint().apply {
+            color = android.graphics.Color.WHITE
+            textAlign = android.graphics.Paint.Align.CENTER
+            textSize = 20f
+            isFakeBoldText = true
+        }
+    }
+    val labelPaint = remember {
+        android.graphics.Paint().apply {
+            color = android.graphics.Color.WHITE
+            textAlign = android.graphics.Paint.Align.LEFT
             textSize = 22f
             isFakeBoldText = true
         }
@@ -124,7 +141,7 @@ fun MapCanvas(
             .pointerInput(Unit) {
                 detectTapGestures { offset ->
                     val (x, z) = camera.screenToGame(offset)
-                    onTapGame(x, z)
+                    onTapGame(x, z, offset)
                 }
             },
     ) {
@@ -225,8 +242,15 @@ fun MapCanvas(
                         clusterPaint,
                     )
                 } else {
-                    drawCircle(color, 6.5f, p)
-                    drawCircle(Color(0xEEFFFFFF), 6.5f, p, style = Stroke(1.4f))
+                    val radius = io.bitcraftmap.ru.domain.MapHitTest.caveMarkerRadius(marker.cave?.size)
+                    drawCircle(color, radius, p)
+                    drawCircle(Color.White, radius, p, style = Stroke(1.6f))
+                    drawContext.canvas.nativeCanvas.drawText(
+                        io.bitcraftmap.ru.domain.MapHitTest.tierLabel(marker.tier),
+                        p.x,
+                        p.y + 6f,
+                        tierPaint,
+                    )
                 }
             }
         }
@@ -265,8 +289,33 @@ fun MapCanvas(
                     claim.tier >= 4 -> Color(0xFF7DCEA0)
                     else -> Color(0xFF5DADE2)
                 }
-                drawCircle(color, 5.5f + claim.tier * 0.3f, p)
+                val radius = 12f + claim.tier * 0.4f
+                drawCircle(color, radius, p)
+                drawCircle(Color.White, radius, p, style = Stroke(1.5f))
+                drawContext.canvas.nativeCanvas.drawText(
+                    io.bitcraftmap.ru.domain.MapHitTest.tierLabel(claim.tier),
+                    p.x,
+                    p.y + 6f,
+                    tierPaint,
+                )
+                if (camera.zoom >= -1.8) {
+                    drawContext.canvas.nativeCanvas.drawText(claim.name, p.x + radius + 4f, p.y + 6f, labelPaint)
+                }
             }
+        }
+
+        layers.pois.forEach { poi ->
+            val p = camera.gameToScreen(poi.x, poi.z)
+            if (p.x < -20f || p.y < -20f || p.x > size.width + 20f || p.y > size.height + 20f) return@forEach
+            val color = when (poi.kind) {
+                io.bitcraftmap.ru.data.PoiKind.TEMPLE -> Color(0xFFFFF176)
+                io.bitcraftmap.ru.data.PoiKind.DUNGEON -> Color(0xFFCE93D8)
+                io.bitcraftmap.ru.data.PoiKind.RUIN -> Color(0xFFBCAAA4)
+                io.bitcraftmap.ru.data.PoiKind.BANK -> Color(0xFF80CBC4)
+                io.bitcraftmap.ru.data.PoiKind.MARKET -> Color(0xFFFFCC80)
+                else -> Color(0xFF90CAF9)
+            }
+            drawCircle(color, 9f, p)
         }
 
         if (layers.showBookmarks) {
