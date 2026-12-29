@@ -8,6 +8,7 @@
 - Слои биомов, клеймов, империй, шахт и таймеров роста ресурсов
 - Справочник ресурсов, предметов, рецептов и существ
 - Живые клеймы, империи и рынок Bitjita
+- Карточка поселения с выбором цели развития и расчётом цепочки технологий
 - Локальные метки, поиск и переход «Показать на карте»
 - Автообновление с GitHub Releases с проверкой SHA-256 и pin-сертификата
 
@@ -20,7 +21,7 @@
 Release:
 
 ```bash
-./gradlew assembleRelease -PversionName=0.1.4 -PversionCode=104
+./gradlew assembleRelease -PversionName=0.1.5 -PversionCode=105
 ```
 
 Подпись release берётся из `KEYSTORE_PATH`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.

@@ -40,7 +40,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.bitcraftmap.ru.AppContainer
@@ -48,15 +51,19 @@ import io.bitcraftmap.ru.R
 import io.bitcraftmap.ru.data.Claim
 import io.bitcraftmap.ru.data.MapFilters
 import io.bitcraftmap.ru.data.MapPoi
+import io.bitcraftmap.ru.data.PoiKind
 import io.bitcraftmap.ru.data.ResourcePoint
 import io.bitcraftmap.ru.data.db.BookmarkEntity
 import io.bitcraftmap.ru.domain.CaveLayer
+import io.bitcraftmap.ru.domain.MapHitCandidate
+import io.bitcraftmap.ru.domain.MapHitTest
 import io.bitcraftmap.ru.domain.MapBookmark
 import io.bitcraftmap.ru.domain.MapPlayer
 import io.bitcraftmap.ru.domain.MapSearch
 import io.bitcraftmap.ru.domain.MapSearchIndex
 import io.bitcraftmap.ru.domain.PrismProjection
 import io.bitcraftmap.ru.domain.Regions
+import io.bitcraftmap.ru.domain.ResourcePoints
 import io.bitcraftmap.ru.domain.SearchQuery
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -82,6 +89,11 @@ fun MapScreen(
     var selectedClaim by remember { mutableStateOf<Claim?>(null) }
     var selectedCave by remember { mutableStateOf<MapPoi?>(null) }
     var selectedCluster by remember { mutableStateOf<Pair<Double, Double>?>(null) }
+    var selectedResource by remember { mutableStateOf<Pair<Int, ResourcePoint>?>(null) }
+    var selectedPoi by remember { mutableStateOf<MapPoi?>(null) }
+    val clipboard = LocalClipboardManager.current
+    val density = LocalDensity.current
+    val hitRadiusPx = with(density) { 40.dp.toPx() }
     var showResources by remember { mutableStateOf(false) }
     var resourceQuery by remember { mutableStateOf("") }
     var resourcePoints by remember { mutableStateOf<Map<Int, List<ResourcePoint>>>(emptyMap()) }
@@ -150,6 +162,19 @@ fun MapScreen(
     val visibleCaves = remember(repo.caves, filters.caves, filters.caveTier, filters.selectedRegionId, dataTick) {
         CaveLayer.filter(repo.caves, filters.caves, filters.caveTier, filters.selectedRegionId)
     }
+    val mapPois = remember(repo.temples, repo.dungeons, repo.ruins, repo.claims, filters.selectedRegionId, filters.claims, dataTick) {
+        val region = filters.selectedRegionId
+        fun inRegion(x: Double, z: Double) = region == null || PrismProjection.regionIdAt(x, z) == region
+        repo.temples.filter { inRegion(it.x, it.z) } +
+            repo.dungeons.filter { inRegion(it.x, it.z) } +
+            repo.ruins.filter { inRegion(it.x, it.z) } +
+            repo.claims.filter { !filters.claims && it.hasBank && inRegion(it.x.toDouble(), it.z.toDouble()) }.map {
+                MapPoi(it.entityId, it.name, it.x.toDouble(), it.z.toDouble(), PoiKind.BANK, it.tier)
+            } +
+            repo.claims.filter { !filters.claims && it.hasMarket && inRegion(it.x.toDouble(), it.z.toDouble()) }.map {
+                MapPoi(it.entityId, it.name, it.x.toDouble(), it.z.toDouble(), PoiKind.MARKET, it.tier)
+            }
+    }
     val resourceRegion = filters.selectedRegionId ?: region
     LaunchedEffect(trackedIds, resourceRegion) {
         if (trackedIds.isEmpty() || resourceRegion == null) {
@@ -185,6 +210,7 @@ fun MapScreen(
                 biomes = repo.biomeShapes,
                 bookmarks = bookmarks,
                 resourceLayers = trackedIds.map { id -> id to resourcePoints[id].orEmpty() },
+                pois = mapPois,
                 showBiomes = filters.biomes,
                 showClaims = filters.claims,
                 showEmpires = filters.empires,
@@ -195,17 +221,61 @@ fun MapScreen(
                 gameBase = filters.gameBase,
                 selectedRegionId = filters.selectedRegionId,
             ),
-            onTapGame = { x, z ->
+            onTapGame = { x, z, offset ->
                 if (placing) {
                     bookmarkDraft = x to z
                     placing = false
                 } else {
-                    val markers = CaveLayer.markers(visibleCaves, camera.zoom, cameraViewport(camera))
-                    val caveHit = CaveLayer.nearest(markers, x, z, camera.zoom)
+                    val viewport = cameraViewport(camera)
+                    val candidates = mutableListOf<MapHitCandidate>()
+                    val caveMarkers = CaveLayer.markers(visibleCaves, camera.zoom, viewport)
+                    caveMarkers.forEachIndexed { index, marker ->
+                        val p = camera.gameToScreen(marker.x, marker.z)
+                        candidates += MapHitCandidate("cave:$index", p.x, p.y)
+                    }
+                    if (filters.claims) {
+                        repo.claims.filter {
+                            filters.selectedRegionId == null || it.regionId == null || it.regionId == filters.selectedRegionId
+                        }.forEach { claim ->
+                            val p = camera.gameToScreen(claim.x.toDouble(), claim.z.toDouble())
+                            candidates += MapHitCandidate("claim:${claim.entityId}", p.x, p.y)
+                        }
+                    }
+                    trackedIds.forEachIndexed { layerIndex, id ->
+                        ResourcePoints.markers(resourcePoints[id].orEmpty(), camera.zoom, viewport, layerIndex).forEachIndexed { index, marker ->
+                            val p = camera.gameToScreen(marker.x, marker.z)
+                            candidates += MapHitCandidate("res:$id:$index", p.x, p.y)
+                        }
+                    }
+                    mapPois.forEach { poi ->
+                        if (filters.claims && (poi.kind == PoiKind.BANK || poi.kind == PoiKind.MARKET)) return@forEach
+                        val p = camera.gameToScreen(poi.x, poi.z)
+                        candidates += MapHitCandidate("poi:${poi.kind}:${poi.id}", p.x, p.y)
+                    }
+                    val hit = MapHitTest.nearest(candidates, offset.x, offset.y, hitRadiusPx)
                     when {
-                        caveHit?.cave != null -> selectedCave = caveHit.cave
-                        caveHit != null && caveHit.count > 1 -> selectedCluster = caveHit.x to caveHit.z
-                        else -> selectedClaim = nearestClaim(repo.claims, x, z, camera.zoom)
+                        hit == null -> Unit
+                        hit.id.startsWith("cave:") -> {
+                            val marker = caveMarkers[hit.id.removePrefix("cave:").toInt()]
+                            if (marker.cave != null) selectedCave = marker.cave
+                            else selectedCluster = marker.x to marker.z
+                        }
+                        hit.id.startsWith("claim:") -> {
+                            selectedClaim = repo.claims.find { it.entityId == hit.id.removePrefix("claim:") }
+                        }
+                        hit.id.startsWith("res:") -> {
+                            val parts = hit.id.split(':')
+                            val resourceId = parts[1].toInt()
+                            val markerIndex = parts[2].toInt()
+                            val marker = ResourcePoints.markers(resourcePoints[resourceId].orEmpty(), camera.zoom, viewport, 0)[markerIndex]
+                            val point = resourcePoints[resourceId].orEmpty().minByOrNull {
+                                hypot(it.x - marker.x, it.z - marker.z)
+                            }
+                            if (point != null) selectedResource = resourceId to point
+                        }
+                        hit.id.startsWith("poi:") -> {
+                            selectedPoi = mapPois.find { "poi:${it.kind}:${it.id}" == hit.id }
+                        }
                     }
                 }
             },
@@ -385,6 +455,16 @@ fun MapScreen(
                 FilterSwitch(stringResource(R.string.layer_caves), filters.caves) {
                     scope.launch { container.settings.setFilters(filters.copy(caves = it)) }
                 }
+                Text("Цвет шахт по тиру")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    (1..10).forEach { tier ->
+                        Text(
+                            MapHitTest.tierLabel(tier),
+                            color = androidx.compose.ui.graphics.Color(CaveLayer.tierColor(tier)),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                }
                 Text(stringResource(R.string.cave_tier_filter))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(
@@ -433,28 +513,24 @@ fun MapScreen(
 
     selectedCave?.let { cave ->
         val (north, east) = CaveLayer.northEast(cave.x, cave.z)
-        AlertDialog(
-            onDismissRequest = { selectedCave = null },
-            title = { Text(repo.dictionary.translate(cave.name)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    cave.tier?.let { Text(stringResource(R.string.cave_tier, it)) }
-                    cave.size?.let { Text(stringResource(R.string.cave_size, it)) }
-                    Text(stringResource(R.string.cave_coords, north, east))
-                    Text(stringResource(R.string.claim_coords, cave.x.toInt(), cave.z.toInt()))
-                    if (repo.dictionary.translate(cave.name) != cave.name) {
-                        Text(cave.name, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            },
-            confirmButton = {
+        val ore = MapHitTest.caveOre(cave.name)
+        val sizeLabel = MapHitTest.caveSizeLabel(cave.size)
+        ModalBottomSheet(onDismissRequest = { selectedCave = null }) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(MapHitTest.caveTitle(repo.dictionary.translate(cave.name)), style = MaterialTheme.typography.titleLarge)
+                Text(cave.name, style = MaterialTheme.typography.bodySmall)
+                ore?.let { Text("Руда: ${repo.dictionary.translate(it)}") }
+                cave.tier?.let { Text("Тир металла: ${MapHitTest.tierLabel(it)}") }
+                Text("Размер: $sizeLabel")
+                Text(stringResource(R.string.claim_coords, cave.x.toInt(), cave.z.toInt()))
+                Text(stringResource(R.string.cave_coords, north, east))
+                PrismProjection.regionIdAt(cave.x, cave.z)?.let { Text(stringResource(R.string.claim_region, Regions.displayName(it))) }
                 TextButton(onClick = {
-                    camera.flyTo(cave.x, cave.z, -0.5)
-                    selectedCave = null
-                }) { Text(stringResource(R.string.on_map)) }
-            },
-            dismissButton = { TextButton(onClick = { selectedCave = null }) { Text(stringResource(R.string.close)) } },
-        )
+                    clipboard.setText(AnnotatedString("X ${cave.x.toInt()}, Z ${cave.z.toInt()} · N $north, E $east"))
+                }) { Text("Скопировать координаты") }
+                TextButton(onClick = { selectedCave = null }) { Text(stringResource(R.string.close)) }
+            }
+        }
     }
 
     selectedCluster?.let { (x, z) ->
@@ -473,34 +549,72 @@ fun MapScreen(
     }
 
     selectedClaim?.let { claim ->
-        AlertDialog(
-            onDismissRequest = { selectedClaim = null },
-            title = { Text(claim.name) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(stringResource(R.string.claim_tier, claim.tier))
-                    Text(stringResource(R.string.claim_region, claim.regionName ?: Regions.displayName(claim.regionId ?: -1)))
-                    Text(stringResource(R.string.claim_coords, claim.x, claim.z))
-                    claim.memberCount?.let { Text(stringResource(R.string.claim_members, it)) }
-                    Text(
-                        if (claim.empireName.isNullOrBlank()) stringResource(R.string.claim_no_empire)
-                        else stringResource(R.string.claim_empire, claim.empireName),
-                    )
-                }
-            },
-            confirmButton = {
+        val (north, east) = CaveLayer.northEast(claim.x.toDouble(), claim.z.toDouble())
+        ModalBottomSheet(onDismissRequest = { selectedClaim = null }) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(claim.name, style = MaterialTheme.typography.titleLarge)
+                Text("Тир поселения: ${MapHitTest.tierLabel(claim.tier)}")
+                if (claim.hasBank) Text("Банк")
+                if (claim.hasMarket) Text("Рынок")
+                Text(stringResource(R.string.claim_region, claim.regionName ?: Regions.displayName(claim.regionId ?: -1)))
+                Text(
+                    if (claim.empireName.isNullOrBlank()) stringResource(R.string.claim_no_empire)
+                    else stringResource(R.string.claim_empire, claim.empireName),
+                )
+                claim.memberCount?.let { Text(stringResource(R.string.claim_members, it)) }
+                claim.numTiles?.let { Text("Тайлов: $it") }
+                Text(stringResource(R.string.claim_coords, claim.x, claim.z))
+                Text(stringResource(R.string.cave_coords, north, east))
                 TextButton(onClick = {
                     onOpenSettlement(claim.entityId)
                     selectedClaim = null
                 }) { Text(stringResource(R.string.settlement_open)) }
-            },
-            dismissButton = {
                 TextButton(onClick = {
-                    camera.flyTo(claim.x.toDouble(), claim.z.toDouble(), -0.5)
-                    selectedClaim = null
-                }) { Text(stringResource(R.string.on_map)) }
-            },
-        )
+                    clipboard.setText(AnnotatedString("X ${claim.x}, Z ${claim.z} · N $north, E $east"))
+                }) { Text("Скопировать координаты") }
+                TextButton(onClick = { selectedClaim = null }) { Text(stringResource(R.string.close)) }
+            }
+        }
+    }
+
+    selectedResource?.let { (resourceId, point) ->
+        val resource = repo.resources.find { it.id == resourceId }
+        val (north, east) = CaveLayer.northEast(point.x, point.z)
+        ModalBottomSheet(onDismissRequest = { selectedResource = null }) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(repo.dictionary.translate(resource?.name ?: "Ресурс"), style = MaterialTheme.typography.titleLarge)
+                resource?.let { Text("Тир: ${MapHitTest.tierLabel(it.tier)}") }
+                Text(stringResource(R.string.claim_coords, point.x.toInt(), point.z.toInt()))
+                Text(stringResource(R.string.cave_coords, north, east))
+                TextButton(onClick = {
+                    clipboard.setText(AnnotatedString("X ${point.x.toInt()}, Z ${point.z.toInt()}"))
+                }) { Text("Скопировать координаты") }
+                TextButton(onClick = { selectedResource = null }) { Text(stringResource(R.string.close)) }
+            }
+        }
+    }
+
+    selectedPoi?.let { poi ->
+        val (north, east) = CaveLayer.northEast(poi.x, poi.z)
+        ModalBottomSheet(onDismissRequest = { selectedPoi = null }) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(repo.dictionary.translate(poi.name), style = MaterialTheme.typography.titleLarge)
+                Text(MapHitTest.poiKindLabel(poi.kind))
+                poi.tier?.let { Text("Тир: ${MapHitTest.tierLabel(it)}") }
+                Text(stringResource(R.string.claim_coords, poi.x.toInt(), poi.z.toInt()))
+                Text(stringResource(R.string.cave_coords, north, east))
+                if (poi.kind == PoiKind.BANK || poi.kind == PoiKind.MARKET) {
+                    TextButton(onClick = {
+                        onOpenSettlement(poi.id)
+                        selectedPoi = null
+                    }) { Text(stringResource(R.string.settlement_open)) }
+                }
+                TextButton(onClick = {
+                    clipboard.setText(AnnotatedString("X ${poi.x.toInt()}, Z ${poi.z.toInt()}"))
+                }) { Text("Скопировать координаты") }
+                TextButton(onClick = { selectedPoi = null }) { Text(stringResource(R.string.close)) }
+            }
+        }
     }
 
     bookmarkDraft?.let { (x, z) ->

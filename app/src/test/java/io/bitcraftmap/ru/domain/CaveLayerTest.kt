@@ -48,7 +48,7 @@ class CaveLayerTest {
     @Test
     fun clustersDistantCavesWhenZoomedOut() {
         val viewport = MapViewport(0.0, 40000.0, 0.0, 40000.0)
-        val zoomedIn = CaveLayer.markers(caves, zoom = -0.5, viewport = viewport)
+        val zoomedIn = CaveLayer.markers(caves, zoom = -2.0, viewport = viewport)
         val zoomedOut = CaveLayer.markers(caves, zoom = -4.0, viewport = viewport)
         assertThat(zoomedIn).hasSize(3)
         assertThat(zoomedOut.size).isLessThan(caves.size)

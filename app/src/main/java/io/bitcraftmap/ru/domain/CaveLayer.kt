@@ -40,8 +40,8 @@ object CaveLayer {
         }
 
     fun clusterCellSize(zoom: Double): Double = when {
-        zoom >= -1.2 -> 0.0
-        zoom >= -2.6 -> 220.0
+        zoom >= -2.8 -> 0.0
+        zoom >= -3.6 -> 280.0
         else -> 560.0
     }
 

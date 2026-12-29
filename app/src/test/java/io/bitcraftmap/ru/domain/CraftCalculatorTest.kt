@@ -34,6 +34,12 @@ class CraftCalculatorTest {
             """{"path":"township","technologies":[{"id":"1","name":"Claim Upgrades","tier":0,"techType":"undefined","isResearched":true,"items":[]}]}""",
         )
         assertThat(research.technologies.single().researched).isTrue()
+        val chained = JsonParsers.parseClaimResearch(
+            """{"path":"township","technologies":[{"id":"60","name":"Tier 6 Township","tier":6,"techType":"settlement","isResearched":false,"requirements":[600,50],"suppliesCost":"11250","input":[{"item_id":828972621,"quantity":5625,"item_type":"item"}],"items":[{"itemId":828972621,"name":"Hexite Energy","quantity":5625}]}]}""",
+        )
+        assertThat(chained.technologies.single().requirements).containsExactly("600", "50")
+        assertThat(chained.technologies.single().suppliesCost).isEqualTo(11250)
+        assertThat(chained.technologies.single().needs.single().key).isEqualTo("item:828972621")
         val crafts = JsonParsers.parsePublicCrafts(
             """{"craftResults":[{"entityId":"c1","buildingEntityId":"b1","buildingName":"Station","recipeId":1,"progress":10,"totalActionsRequired":100,"craftCount":2,"claimEntityId":"claim","isPublic":true,"craftedItem":[{"item_id":5}]}]}""",
             "claim",
