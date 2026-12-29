@@ -513,11 +513,7 @@ fun MapScreen(
     selectedCave?.let { cave ->
         val (north, east) = CaveLayer.northEast(cave.x, cave.z)
         val ore = MapHitTest.caveOre(cave.name)
-        val sizeLabel = when (cave.size) {
-            1 -> "Small"
-            2 -> "Large"
-            else -> cave.size?.toString() ?: "—"
-        }
+        val sizeLabel = MapHitTest.caveSizeLabel(cave.size)
         ModalBottomSheet(onDismissRequest = { selectedCave = null }) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(MapHitTest.caveTitle(repo.dictionary.translate(cave.name)), style = MaterialTheme.typography.titleLarge)
@@ -600,7 +596,7 @@ fun MapScreen(
         ModalBottomSheet(onDismissRequest = { selectedPoi = null }) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(repo.dictionary.translate(poi.name), style = MaterialTheme.typography.titleLarge)
-                Text(poi.kind.name)
+                Text(MapHitTest.poiKindLabel(poi.kind))
                 poi.tier?.let { Text("Тир: ${MapHitTest.tierLabel(it)}") }
                 Text(stringResource(R.string.claim_coords, poi.x.toInt(), poi.z.toInt()))
                 Text(stringResource(R.string.cave_coords, north, east))

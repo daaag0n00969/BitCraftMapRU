@@ -11,7 +11,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -96,6 +98,8 @@ fun MapCanvas(
         }
     }
     val scope = rememberCoroutineScope()
+    val currentCamera by rememberUpdatedState(camera)
+    val currentOnTapGame by rememberUpdatedState(onTapGame)
     val native = PrismProjection.nativeZoom(camera.zoom)
     val base = if (layers.gameBase) PrismProjection.GAME_TILES else PrismProjection.TERRAIN_TILES
 
@@ -128,20 +132,21 @@ fun MapCanvas(
     Canvas(
         modifier = modifier
             .fillMaxSize()
+            .testTag("map_canvas")
             .onSizeChanged {
                 camera.viewWidth = it.width.toFloat()
                 camera.viewHeight = it.height.toFloat()
             }
             .pointerInput(Unit) {
                 detectTransformGestures { centroid, pan, zoom, _ ->
-                    camera.panBy(pan.x, pan.y)
-                    if (zoom != 1f) camera.zoomBy(zoom, centroid)
+                    currentCamera.panBy(pan.x, pan.y)
+                    if (zoom != 1f) currentCamera.zoomBy(zoom, centroid)
                 }
             }
             .pointerInput(Unit) {
                 detectTapGestures { offset ->
-                    val (x, z) = camera.screenToGame(offset)
-                    onTapGame(x, z, offset)
+                    val (x, z) = currentCamera.screenToGame(offset)
+                    currentOnTapGame(x, z, offset)
                 }
             },
     ) {
@@ -245,12 +250,7 @@ fun MapCanvas(
                     val radius = io.bitcraftmap.ru.domain.MapHitTest.caveMarkerRadius(marker.cave?.size)
                     drawCircle(color, radius, p)
                     drawCircle(Color.White, radius, p, style = Stroke(1.6f))
-                    drawContext.canvas.nativeCanvas.drawText(
-                        io.bitcraftmap.ru.domain.MapHitTest.tierLabel(marker.tier),
-                        p.x,
-                        p.y + 6f,
-                        tierPaint,
-                    )
+                    drawTierLabel(p, radius, CaveLayer.tierColor(marker.tier), marker.tier, tierPaint)
                 }
             }
         }
@@ -292,12 +292,7 @@ fun MapCanvas(
                 val radius = 12f + claim.tier * 0.4f
                 drawCircle(color, radius, p)
                 drawCircle(Color.White, radius, p, style = Stroke(1.5f))
-                drawContext.canvas.nativeCanvas.drawText(
-                    io.bitcraftmap.ru.domain.MapHitTest.tierLabel(claim.tier),
-                    p.x,
-                    p.y + 6f,
-                    tierPaint,
-                )
+                drawTierLabel(p, radius, claimMarkerColor(claim.tier), claim.tier, tierPaint)
                 if (camera.zoom >= -1.8) {
                     drawContext.canvas.nativeCanvas.drawText(claim.name, p.x + radius + 4f, p.y + 6f, labelPaint)
                 }
@@ -373,6 +368,34 @@ private fun visibleTiles(camera: MapCamera, native: Int): List<PrismProjection.T
         }
     }
     return out.take(80)
+}
+
+private fun claimMarkerColor(tier: Int): Long = when {
+    tier >= 7 -> 0xFFE8C547
+    tier >= 4 -> 0xFF7DCEA0
+    else -> 0xFF5DADE2
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTierLabel(
+    center: Offset,
+    radius: Float,
+    markerColor: Long,
+    tier: Int?,
+    paint: android.graphics.Paint,
+) {
+    paint.color = if (io.bitcraftmap.ru.domain.MapHitTest.tierTextIsDark(markerColor)) {
+        android.graphics.Color.BLACK
+    } else {
+        android.graphics.Color.WHITE
+    }
+    paint.textSize = io.bitcraftmap.ru.domain.MapHitTest.tierTextSize(radius)
+    val baseline = center.y - (paint.descent() + paint.ascent()) / 2f
+    drawContext.canvas.nativeCanvas.drawText(
+        io.bitcraftmap.ru.domain.MapHitTest.tierLabel(tier),
+        center.x,
+        baseline,
+        paint,
+    )
 }
 
 private fun parseColor(hex: String?): Color {

@@ -38,5 +38,14 @@ class MapHitTestTest {
         assertThat(MapHitTest.caveTitle("Большая люминитовая пещера")).isEqualTo("Большая люминитовая шахта")
         assertThat(MapHitTest.caveOre("Large Luminite Cave")).isEqualTo("Luminite")
         assertThat(MapHitTest.caveMarkerRadius(2)).isGreaterThan(MapHitTest.caveMarkerRadius(1))
+        assertThat(MapHitTest.caveSizeLabel(1)).isEqualTo("Малая")
+        assertThat(MapHitTest.caveSizeLabel(2)).isEqualTo("Большая")
+        assertThat(MapHitTest.caveSizeLabel(3)).isEqualTo("Средняя")
+        assertThat(MapHitTest.poiKindLabel(io.bitcraftmap.ru.data.PoiKind.TEMPLE)).isEqualTo("Храм")
+        assertThat(MapHitTest.poiKindLabel(io.bitcraftmap.ru.data.PoiKind.DUNGEON)).isEqualTo("Подземелье")
+        assertThat(MapHitTest.poiKindLabel(io.bitcraftmap.ru.data.PoiKind.BANK)).isEqualTo("Банк")
+        assertThat(MapHitTest.tierTextIsDark(0xFFFFD54F)).isTrue()
+        assertThat(MapHitTest.tierTextIsDark(0xFF7986CB)).isFalse()
+        assertThat(MapHitTest.tierTextSize(11f)).isLessThan(11f)
     }
 }
