@@ -124,7 +124,7 @@ object ResourceNameTranslator {
     )
 
     fun translate(english: String): String? {
-        val raw = english.trim()
+        val raw = NameNormalizer.normalize(english)
         if (raw.isEmpty()) return null
         STANDALONE[raw.lowercase()]?.let { return it }
 

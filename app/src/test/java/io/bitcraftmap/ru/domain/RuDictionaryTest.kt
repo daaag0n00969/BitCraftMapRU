@@ -35,4 +35,10 @@ class RuDictionaryTest {
         assertThat(dictionary.translate("Unknown Node")).isEqualTo("Unknown Node")
         assertThat(dictionary.hasTranslation("Unknown Node")).isFalse()
     }
+
+    @Test
+    fun doesNotOverrideExistingDictionaryEntries() {
+        assertThat(dictionary.translate("Stick")).isEqualTo("Палка")
+        assertThat(dictionary.translate("Iron Ore")).isEqualTo("Железная руда")
+    }
 }

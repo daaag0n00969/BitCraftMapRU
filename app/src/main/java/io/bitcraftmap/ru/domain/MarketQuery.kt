@@ -26,7 +26,7 @@ object MarketQuery {
         dictionary: RuDictionary,
         extraEnglishNames: List<String> = emptyList(),
     ): List<String> {
-        val q = query.trim()
+        val q = NameNormalizer.normalize(query)
         if (q.length < 2) return emptyList()
         if (!isRussian(q)) return listOf(q)
 
